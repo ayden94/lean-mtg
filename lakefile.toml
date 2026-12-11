@@ -5,6 +5,10 @@ defaultTargets = ["Mtg", "mtg", "mtg-tests"]
 [[lean_lib]]
 name = "Mtg"
 
+[[lean_lib]]
+name = "MtgTestSupport"
+roots = ["Tests.Model", "Tests.StateProtocol"]
+
 [[lean_exe]]
 name = "mtg"
 root = "Main"

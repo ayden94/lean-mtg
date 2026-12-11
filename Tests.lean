@@ -1,4 +1,5 @@
 import Mtg
+import Tests.StateProtocol
 
 open Lean Mtg
 
@@ -62,10 +63,12 @@ def main : IO Unit := do
     ("null amount", fixture "p1" "gainLife" Json.null),
     ("missing target", json% {"version": 1, "state": {"playerOneLife": 20, "playerTwoLife": 20},
       "card": {"id": "demo-effect", "effect": {"kind": "gainLife", "amount": 1}}}),
-    ("unsupported version", json% {"version": 2, "state": {"playerOneLife": 20, "playerTwoLife": 20},
+    ("unsupported version", json% {"version": 99, "state": {"playerOneLife": 20, "playerTwoLife": 20},
       "card": {"id": "demo-effect", "effect": {"kind": "gainLife", "amount": 1}}, "target": "p1"}),
     ("empty card id", json% {"version": 1, "state": {"playerOneLife": 20, "playerTwoLife": 20},
       "card": {"id": "", "effect": {"kind": "gainLife", "amount": 1}}, "target": "p1"})]
   for (scenario, request) in invalidRequests do
     assertError s!"CLI: {scenario} -> invalid_request" request.compress "invalid_request"
   IO.println "Passed 3 compile-time state transition checks and 11 CLI regression cases."
+  Mtg.Tests.runModelTests
+  Mtg.Tests.runStateProtocolTests

@@ -1,0 +1,43 @@
+{
+  "version": 2,
+  "operation": "step",
+  "state": {
+    "life": { "playerOneLife": 20, "playerTwoLife": 19 },
+    "nextObjectId": 8,
+    "objects": [
+      {
+        "id": 4,
+        "card": {
+          "id": 104,
+          "definitionId": "demo-4",
+          "owner": "p2",
+          "characteristics": {
+            "name": "Demo 4",
+            "manaCost": null,
+            "colors": [],
+            "colorIndicator": [],
+            "supertypes": [],
+            "cardTypes": ["Creature"],
+            "subtypes": [],
+            "rulesTextRef": null,
+            "abilityRefs": [],
+            "power": 2,
+            "toughness": 3,
+            "loyalty": null,
+            "defense": null
+          }
+        },
+        "zone": { "type": "battlefield" },
+        "controller": "p1",
+        "counters": [{ "kind": "charge", "amount": 2 }]
+      }
+    ]
+  },
+  "action": {
+    "type": "move",
+    "source": 4,
+    "destination": { "type": "graveyard", "player": "p2" },
+    "placement": "top",
+    "controller": null
+  }
+}

@@ -1,3 +1,13 @@
 import Mtg.Life
 import Mtg.Protocol
 import Mtg.Proofs.Life
+import Mtg.Model.State
+import Mtg.Model.Validity
+import Mtg.Model.Visibility
+import Mtg.Proofs.Visibility
+import Mtg.Rules.Move
+import Mtg.Proofs.Move
+import Mtg.Rules.Shuffle
+import Mtg.Rules.Step
+import Mtg.Proofs.Shuffle
+import Mtg.Protocol.Dispatch
