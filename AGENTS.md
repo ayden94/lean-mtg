@@ -16,12 +16,18 @@ primitive transitions, not full game legality.
   properties. Name and document the assumptions of every verification claim.
 - Separate loop candidates, checked certificates and rule-based adjudication.
   Do not conflate a timeout or an unknown result with a game outcome.
-- Validate with `lake build` and `lake exe mtg-tests` from the repository root.
+- Validate with `lake build --wfail` and `lake exe mtg-tests` from the repository root.
   Add regression cases for new rule behavior at the owning layer.
-- The maintainer authorizes committing and pushing verified, in-scope milestone
-  changes to this repository without a separate approval for each milestone.
-  Once the pushed commit and acceptance criteria are verified, update the
-  roadmap and close only the completed issues. Do not include unrelated
-  changes, rewrite published history, or silently bypass failing checks.
+- Start each milestone from the current `main` on a single `milestone/mN`
+  branch (for example `milestone/m2`). Keep its scoped child-issue work on
+  that branch rather than opening a branch per child issue.
+- The maintainer authorizes committing and pushing verified, in-scope changes
+  to the milestone branch. Never push directly to `main`. Open a milestone PR
+  targeting `main`, link its parent and child issues, and include the actual
+  build, regression and applicable proof-audit results.
+- Merge only through a PR after local verification, code review and passing
+  CI on the reviewed head. After confirming the result is on `main`, update
+  the roadmap and close only the completed issues. Do not include unrelated
+  changes, rewrite published history, or bypass failing checks.
 - Do not distribute third-party card data or claim complete rules coverage
   before the relevant roadmap criteria and licensing decisions are satisfied.
