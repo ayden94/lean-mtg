@@ -37,6 +37,7 @@ The named regression groups are in `Tests/Model.lean` and
 | 601.2c, 601.2h–i, 117.1a | `Mtg/Play/Catalog.lean`, `Actions.lean` | Fixed simple life-spell profiles, target/player timing and atomic payment/commit. Pre-cast input negotiation is an API boundary, not a full casting-substep execution. |
 | 608.2b–c, 608.2n, 400.7, 704.4 | `Mtg/Play/Automatic.lean` | LIFO instant/sorcery, legal player targets, all instructions then owner graveyard; no SBA interleaved. |
 | 117.5, 704.3, 704.5a–b, 104.4a | `Mtg/Play/Turn.lean`, `Automatic.lean` | Check supported life/empty-draw losses before priority, including simultaneous two-player loss. |
+| 504.1, 704.5b; 122.1d (unsupported) | `Mtg/Play/State.lean` | Reject draw-failure markers inconsistent with the pending/terminal empty-draw state; reject all counters in v3 rather than ignoring counter effects. |
 | 514.1, 404.3 | `Mtg/Play/Actions.lean`, `Automatic.lean` | Explicit discard choice to seven cards with chosen order, no priority during ordinary cleanup. |
 
 `Mtg/Proofs/Play.lean` proves the first-turn skip and cleanup turn change,

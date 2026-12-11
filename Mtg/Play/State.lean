@@ -50,9 +50,9 @@ def PlayState.outcome (state : PlayState) : Option Outcome :=
   lossOutcome state.game.life state.failedDraw
 
 private def validObject (state : PlayState) (object : GameObject) : Bool :=
-  match state.profileFor object.card.definitionId with
+  object.counters.isEmpty && (match state.profileFor object.card.definitionId with
   | none => false
-  | some profile => profile.matchesObject object
+  | some profile => profile.matchesObject object)
 
 private def validTapped (state : PlayState) (id : ObjectId) : Bool :=
   match state.game.findObject id with
@@ -66,6 +66,18 @@ private def validStackEntry (state : PlayState) (entry : StackEntry) : Bool :=
     | some player => decide (object.zone = .stack) && spell.target.accepts player entry.target
     | none => false
   | _ => false
+
+private def validFailedDraw (state : PlayState) : Bool :=
+  match state.failedDraw with
+  | none => true
+  | some player =>
+    decide (player = state.turn.active ∧ state.turn.step = .draw) &&
+    (state.game.objectsIn (.library player)).isEmpty &&
+    state.stack.isEmpty && decide (state.mana = PlayerMana.empty) &&
+    (match state.cursor with
+      | .checkSba holder passed => decide (holder = player) && !passed
+      | .gameOver outcome => decide (state.outcome = some outcome)
+      | _ => false)
 
 private def validCursor (state : PlayState) : Bool :=
   let live := decide (state.outcome = none)
@@ -98,7 +110,7 @@ def PlayState.WellFormed (state : PlayState) : Prop :=
   state.tapped.Nodup ∧ state.tapped.all (validTapped state) = true ∧
   state.stack.map StackEntry.object = (state.game.objectsIn .stack).map GameObject.id ∧
   state.stack.all (validStackEntry state) = true ∧
-  (state.failedDraw = none ∨ state.failedDraw = some state.turn.active) ∧
+  validFailedDraw state = true ∧
   validCursor state = true
 
 instance (state : PlayState) : Decidable state.WellFormed := by

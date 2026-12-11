@@ -102,11 +102,70 @@ private def testWireBoundaries : IO Unit := do
       ("state", toJson fixture), ("fuel", toJson (-1 : Int))], "invalid_request")]
   for (label, input, code) in cases do assertError s!"v3: {label}" input code
 
+private def testSnapshotAdmission : IO Unit := do
+  let drawing := { fixture with turn := { fixture.turn with step := .draw }, cursor := .beginStep }
+  let emptyLibrary := { drawing with
+    game := { drawing.game with
+      objects := drawing.game.objects.filter fun object => decide (object.zone ≠ .library .p1) } }
+  let failure := { emptyLibrary with failedDraw := some .p1, cursor := .checkSba .p1 false }
+  let stackedObjects : List GameObject := failure.game.objects.map fun object =>
+    if object.id = ⟨2⟩ then { object with zone := .stack, controller := some .p1 } else object
+  let stackedFailure : PlayState := { failure with
+    game := { failure.game with objects := stackedObjects }
+    stack := [⟨⟨2⟩, some .p2⟩] }
+  let invalidFailures := [
+    ("failed draw outside draw step", { failure with turn := fixture.turn }),
+    ("failed draw with nonempty library", { drawing with failedDraw := some .p1, cursor := .checkSba .p1 false }),
+    ("failed draw of nonactive player", { failure with failedDraw := some .p2 }),
+    ("failed draw pending wrong player", { failure with cursor := .checkSba .p2 false }),
+    ("failed draw pending passed priority", { failure with cursor := .checkSba .p1 true }),
+    ("failed draw before draw attempt", { failure with cursor := .beginStep }),
+    ("failed draw with incorrect terminal outcome", { failure with cursor := .gameOver (.winner .p1) }),
+    ("failed draw with nonempty mana", { failure with mana := ⟨blackCost, ManaPool.empty⟩ }),
+    ("failed draw with nonempty stack", stackedFailure)]
+  for (label, state) in invalidFailures do
+    assertError label (request state 1 none) "invalid_state"
+  let failed ← success (request emptyLibrary 1 none).compress .suspended
+  let pending ← stateOf failed
+  let failedTrace ← traceOf failed
+  assertTrue "v3: empty draw produces the valid suspended failure"
+    (decide (pending = failure ∧ failedTrace = [.stepBegan 2 .draw, .drawFailed .p1]))
+  let ended ← success (request pending 1 none).compress .gameOver
+  let terminal ← stateOf ended
+  assertTrue "v3: genuine empty draw awards the other player a win"
+    (decide (terminal.cursor = .gameOver (.winner .p2)))
+  let replayed ← success (request terminal 1 none).compress .gameOver
+  let replayedState ← stateOf replayed
+  let replayedTrace ← traceOf replayed
+  assertTrue "v3: genuine empty-draw terminal snapshot stays valid"
+    (decide (replayedState = terminal ∧ replayedTrace = []))
+  let untapping := { fixture with
+    turn := { fixture.turn with step := .untap }
+    cursor := .beginStep
+    tapped := [⟨4⟩] }
+  let stunnedObjects : List GameObject := untapping.game.objects.map fun object =>
+    if object.id = ⟨4⟩ then { object with counters := [⟨"stun", 1⟩] } else object
+  let stunned : PlayState := { untapping with game := { untapping.game with objects := stunnedObjects } }
+  assertTrue "Stun counter snapshot remains structurally valid M1 state"
+    (decide stunned.game.WellFormed)
+  assertError "v3: unsupported stun counter on tapped land"
+    (request stunned 1 none) "invalid_state"
+  let untapped ← success (request untapping 3 none).compress .inputRequired
+  let upkeep ← stateOf untapped
+  assertTrue "v3: ordinary tapped land untaps for active player"
+    (decide (upkeep.tapped = [] ∧ upkeep.turn.step = .upkeep))
+  let mana ← success (request upkeep 3 (some (.activateMana .p1 ⟨4⟩))).compress .inputRequired
+  let withMana ← stateOf mana
+  assertTrue "v3: ordinary untapped basic land can produce mana"
+    (decide (withMana.mana.p1 = blackCost))
+
 def runPlayTests : IO Unit := do
   runTurnTests
   runStackTests
   testExample
   testWireBoundaries
+  testSnapshotAdmission
   IO.println "Passed M2 v3 CLI cast/resume/SBA example, wire roundtrip and 8 error regression cases."
+  IO.println "Passed M2 v3 failed-draw and unsupported-counter snapshot admission regressions."
 
 end Mtg.Tests.M2

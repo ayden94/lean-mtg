@@ -51,12 +51,16 @@ actual process, including suspension between these two ticks.
 | `mana` | `{p1, p2}` pools, each with six nonnegative fields. |
 | `tapped` | Unique current IDs of tapped battlefield lands. |
 | `stack` | Top-first array of `{object, target}` matching the M1 stack zone exactly. Target is a nullable player ID. |
-| `failedDraw` | Null or active player's ID, set on a failed draw before SBA. |
+| `failedDraw` | Null or active player's ID following a failed draw. A non-null marker requires the draw step, empty active library, empty stack and mana pools, and either the active player's pending `checkSba` with `passed:false` or a matching terminal outcome. |
 
 All array and mana fields are required, even if empty/zero. The base
 `game` snapshot uses the [version 2 encoding](protocol-v2.md). A mana pool
 has `white`, `blue`, `black`, `red`, `green`, `colorless`, each a natural
 number.
+
+Unlike v2, all v3 objects must be counter-free. Counter effects (including
+stun counters and their untap replacement effect, CR 122.1d) are outside
+the M2 executable subset and rejected with `invalid_state`.
 
 The supported step names in order are `untap`, `upkeep`, `draw`,
 `precombatMain`, `beginningCombat`, `declareAttackers`, `endCombat`,
