@@ -1,0 +1,14 @@
+name = "lean-mtg"
+version = "0.1.0"
+defaultTargets = ["Mtg", "mtg", "mtg-tests"]
+
+[[lean_lib]]
+name = "Mtg"
+
+[[lean_exe]]
+name = "mtg"
+root = "Main"
+
+[[lean_exe]]
+name = "mtg-tests"
+root = "Tests"

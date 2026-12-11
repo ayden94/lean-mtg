@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "state": {
+    "playerOneLife": 20,
+    "playerTwoLife": 20
+  },
+  "card": {
+    "id": "demo-life-loss",
+    "effect": {
+      "kind": "loseLife",
+      "amount": 3
+    }
+  },
+  "target": "p2"
+}

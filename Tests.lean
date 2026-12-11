@@ -1,0 +1,71 @@
+import Mtg
+
+open Lean Mtg
+
+private theorem applyLifeEffect_gainLifeP1_addsLife :
+    applyLifeEffect ⟨5, 12⟩ .p1 (.gainLife 4) = ⟨9, 12⟩ := by decide
+
+private theorem applyLifeEffect_loseLifeP2_allowsNegativeLife :
+    applyLifeEffect ⟨15, 2⟩ .p2 (.loseLife 3) = ⟨15, -1⟩ := by decide
+
+private theorem applyLifeEffect_gainZero_preservesState :
+    applyLifeEffect ⟨-3, 7⟩ .p2 (.gainLife 0) = ⟨-3, 7⟩ := by decide
+
+private def fixture (target kind : String) (amount : Json) : Json :=
+  Json.mkObj [
+    ("version", toJson (1 : Nat)),
+    ("state", json% {"playerOneLife": 20, "playerTwoLife": 20}),
+    ("card", Json.mkObj [
+      ("id", toJson "demo-effect"), ("effect", Json.mkObj [
+        ("kind", toJson kind), ("amount", amount)])]),
+    ("target", toJson target)]
+
+private def runCli (input : String) : IO (UInt32 × Json) := do
+  let result ← IO.Process.output { cmd := ".lake/build/bin/mtg" } (some input)
+  match Json.parse result.stdout with
+  | .ok response => return (result.exitCode, response)
+  | .error message => throw (IO.userError s!"CLI did not emit JSON: {message}\n{result.stdout}")
+
+private def assertSuccess (name : String) (request expected : Json) : IO Unit := do
+  let (exitCode, response) ← runCli request.compress
+
+  unless exitCode == 0 && response == expected do
+    throw (IO.userError s!"{name}: unexpected exit {exitCode}, response {response.compress}")
+
+private def assertError (name input expectedCode : String) : IO Unit := do
+  let (exitCode, response) ← runCli input
+
+  let matchesError := match response.getObjValAs? String "status",
+      response.getObjValAs? String "code" with
+    | .ok status, .ok code => status == "error" && code == expectedCode
+    | _, _ => false
+  unless exitCode == 1 && matchesError do
+    throw (IO.userError s!"{name}: expected {expectedCode}, got exit {exitCode}, {response.compress}")
+
+def main : IO Unit := do
+  assertSuccess "CLI: lose life targeting p2 -> only p2 loses life"
+    (fixture "p2" "loseLife" (toJson (3 : Nat)))
+    (json% {"version": 1, "status": "success",
+      "state": {"playerOneLife": 20, "playerTwoLife": 17},
+      "event": {"kind": "loseLife", "cardId": "demo-effect", "target": "p2", "amount": 3}})
+  assertSuccess "CLI: gain life targeting p1 -> only p1 gains life"
+    (fixture "p1" "gainLife" (toJson (7 : Nat)))
+    (json% {"version": 1, "status": "success",
+      "state": {"playerOneLife": 27, "playerTwoLife": 20},
+      "event": {"kind": "gainLife", "cardId": "demo-effect", "target": "p1", "amount": 7}})
+  assertError "CLI: malformed JSON -> invalid_json" "{" "invalid_json"
+  let invalidRequests := [
+    ("unknown player", fixture "p3" "gainLife" (toJson (1 : Nat))),
+    ("unsupported effect", fixture "p1" "drawCard" (toJson (1 : Nat))),
+    ("negative amount", fixture "p1" "gainLife" (toJson (-1 : Int))),
+    ("string amount", fixture "p1" "gainLife" (toJson "1")),
+    ("null amount", fixture "p1" "gainLife" Json.null),
+    ("missing target", json% {"version": 1, "state": {"playerOneLife": 20, "playerTwoLife": 20},
+      "card": {"id": "demo-effect", "effect": {"kind": "gainLife", "amount": 1}}}),
+    ("unsupported version", json% {"version": 2, "state": {"playerOneLife": 20, "playerTwoLife": 20},
+      "card": {"id": "demo-effect", "effect": {"kind": "gainLife", "amount": 1}}, "target": "p1"}),
+    ("empty card id", json% {"version": 1, "state": {"playerOneLife": 20, "playerTwoLife": 20},
+      "card": {"id": "", "effect": {"kind": "gainLife", "amount": 1}}, "target": "p1"})]
+  for (scenario, request) in invalidRequests do
+    assertError s!"CLI: {scenario} -> invalid_request" request.compress "invalid_request"
+  IO.println "Passed 3 compile-time state transition checks and 11 CLI regression cases."
