@@ -1,0 +1,68 @@
+{
+  "version": 3,
+  "operation": "act",
+  "fuel": 8,
+  "state": {
+    "game": {
+      "life": { "playerOneLife": 20, "playerTwoLife": 3 },
+      "nextObjectId": 2,
+      "objects": [
+        {
+          "id": 1,
+          "card": {
+            "id": 101,
+            "definitionId": "demo-loss",
+            "owner": "p1",
+            "characteristics": {
+              "name": "Demo loss",
+              "manaCost": null,
+              "colors": [],
+              "colorIndicator": [],
+              "supertypes": [],
+              "cardTypes": ["Sorcery"],
+              "subtypes": [],
+              "rulesTextRef": null,
+              "abilityRefs": [],
+              "power": null,
+              "toughness": null,
+              "loyalty": null,
+              "defense": null
+            }
+          },
+          "zone": { "type": "hand", "player": "p1" },
+          "controller": null,
+          "counters": []
+        }
+      ]
+    },
+    "turn": { "number": 2, "active": "p1", "step": "precombatMain", "landPlayed": false },
+    "cursor": { "type": "priority", "player": "p1", "passed": false },
+    "catalog": [
+      {
+        "definitionId": "demo-loss",
+        "profile": {
+          "type": "lifeSpell",
+          "spell": {
+            "speed": "sorcery",
+            "cost": {
+              "generic": 0,
+              "required": { "white": 0, "blue": 0, "black": 0, "red": 0, "green": 0, "colorless": 0 }
+            },
+            "target": "opponent",
+            "instructions": [
+              { "recipient": "target", "effect": { "kind": "loseLife", "amount": 4 } }
+            ]
+          }
+        }
+      }
+    ],
+    "mana": {
+      "p1": { "white": 0, "blue": 0, "black": 0, "red": 0, "green": 0, "colorless": 0 },
+      "p2": { "white": 0, "blue": 0, "black": 0, "red": 0, "green": 0, "colorless": 0 }
+    },
+    "tapped": [],
+    "stack": [],
+    "failedDraw": null
+  },
+  "action": { "type": "requestCast", "player": "p1", "source": 1 }
+}
