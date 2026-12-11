@@ -26,7 +26,9 @@ primitive transitions, not full game legality.
   targeting `main`, link its parent and child issues, and include the actual
   build, regression and applicable proof-audit results.
 - Merge only through a PR after local verification, code review and passing
-  CI on the reviewed head. After confirming the result is on `main`, update
+  CI on the exact reviewed head. If `main` has advanced, incorporate the
+  current `main` into the milestone branch and repeat verification before
+  merging. After confirming the result is on `main`, update
   the roadmap and close only the completed issues. Do not include unrelated
   changes, rewrite published history, or bypass failing checks.
 - Do not distribute third-party card data or claim complete rules coverage
