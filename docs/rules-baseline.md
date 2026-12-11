@@ -26,6 +26,36 @@ to every rule or exception in the rulebook.
 The named regression groups are in `Tests/Model.lean` and
 `Tests/StateProtocol.lean`; `lake exe mtg-tests` executes both.
 
+## M2 turn and play subset
+
+| CR references | Owner | Verified M2 boundary |
+| --- | --- | --- |
+| 103.8a, 500.1–3, 501.1, 502.3–4, 503.1, 504.1–2, 505.1, 507.2, 508.1–2, 508.8, 511.1, 513.1, 514.1, 514.3 | `Mtg/Play/Turn.lean`, `Automatic.lean` | Ordinary two-player step sequence, first-turn draw skip, untap/draw, empty combat, cleanup discard; no combat actions. |
+| 117.1–5, 500.2 | `Mtg/Play/Actions.lean`, `Automatic.lean` | First pass hands priority to the opponent, consecutive passes resolve one top spell or end an empty step, taking an action resets passes. |
+| 305.1–3, 400.7 | `Mtg/Play/Actions.lean` and M1 move | One ordinary land play on active main with empty stack, no stack entry. |
+| 106.4, 107.4a–c, 605.3a–b | `Mtg/Play/Mana.lean`, `Actions.lean`, `Common.lean` | Immediate one-mana land actions, exact colored/colorless and generic payment, empty pools at step end. |
+| 601.2c, 601.2h–i, 117.1a | `Mtg/Play/Catalog.lean`, `Actions.lean` | Fixed simple life-spell profiles, target/player timing and atomic payment/commit. Pre-cast input negotiation is an API boundary, not a full casting-substep execution. |
+| 608.2b–c, 608.2n, 400.7, 704.4 | `Mtg/Play/Automatic.lean` | LIFO instant/sorcery, legal player targets, all instructions then owner graveyard; no SBA interleaved. |
+| 117.5, 704.3, 704.5a–b, 104.4a | `Mtg/Play/Turn.lean`, `Automatic.lean` | Check supported life/empty-draw losses before priority, including simultaneous two-player loss. |
+| 504.1, 704.5b; 122.1d (unsupported) | `Mtg/Play/State.lean` | Reject draw-failure markers inconsistent with the pending/terminal empty-draw state; reject all counters in v3 rather than ignoring counter effects. |
+| 514.1, 404.3 | `Mtg/Play/Actions.lean`, `Automatic.lean` | Explicit discard choice to seven cards with chosen order, no priority during ordinary cleanup. |
+
+`Mtg/Proofs/Play.lean` proves the first-turn skip and cleanup turn change,
+the three consecutive-pass outcomes, simultaneous loss and no loss,
+the SBA priority boundary, exact mana cost and payment conservation, and
+zero-fuel nonterminal suspension. M1 moves still construct their structural
+preservation proofs. The extended `PlayState.WellFormed` invariant is
+checked at the v3 input and each candidate-transition boundary; this is
+checked partial correctness, not a theorem that every MTG action is
+modeled or every valid snapshot is reachable. `Tests/PlayTurn.lean`,
+`Tests/PlayStack.lean` and `Tests/PlayProtocol.lean` cover the above groups.
+
+The 14 selected M2 theorem dependency checks (`#print axioms`) reported
+only standard `propext`, `Quot.sound`, and `Classical.choice`
+(the zero-fuel declarations use the latter). The exact-payment
+projection has no axiom dependency. No project-specific or admitted
+axioms were reported.
+
 ## Model scope
 
 `GameState.WellFormed` expresses structural validity of a two-player snapshot,

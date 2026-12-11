@@ -1,5 +1,6 @@
 import Mtg
 import Tests.StateProtocol
+import Tests.PlayProtocol
 
 open Lean Mtg
 
@@ -72,3 +73,4 @@ def main : IO Unit := do
   IO.println "Passed 3 compile-time state transition checks and 11 CLI regression cases."
   Mtg.Tests.runModelTests
   Mtg.Tests.runStateProtocolTests
+  Mtg.Tests.M2.runPlayTests

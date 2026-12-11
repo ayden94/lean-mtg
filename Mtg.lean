@@ -11,3 +11,5 @@ import Mtg.Rules.Shuffle
 import Mtg.Rules.Step
 import Mtg.Proofs.Shuffle
 import Mtg.Protocol.Dispatch
+import Mtg.Play.Engine
+import Mtg.Proofs.Play

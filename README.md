@@ -4,12 +4,15 @@ An experimental, headless Magic: The Gathering rules engine written in Lean 4.
 The long-term goal is executable rules with machine-checked correctness
 properties, including interactions among all ordinary Comprehensive Rules cards.
 
-**Status: M1 — ordinary-card state model, not a playable MTG engine.**
+**Status: M2 — restricted two-player turn/priority engine, not a full MTG engine.**
 The version 1 life-effect prototype remains supported. Version 2 adds
 ordinary face-up card snapshots, a verified cross-zone movement primitive,
 recorded library shuffle outcomes, deterministic replay and baseline visibility.
-The engine does not yet implement full turns, casting, costs, damage, target
-legality, replacement effects, state-based actions, or game outcomes.
+Version 3 adds turn and priority progression, basic-land mana, explicit
+simple life-spell casting/payment, LIFO resolution, basic life/empty-draw
+state-based actions, cleanup choices, and resumable rule-linked execution.
+The engine does not yet implement creatures/combat actions, damage,
+triggers, replacement/continuous effects, or the full card corpus.
 
 ## Quickstart
 
@@ -19,13 +22,14 @@ The `lean-toolchain` file pins the compiler for this project.
 From the repository root on macOS or Linux:
 
 ```sh
-lake build
+lake build --wfail
 .lake/build/bin/mtg < examples/life-loss.json
 .lake/build/bin/mtg < examples/move-card.json
+.lake/build/bin/mtg < examples/play-cast.json
 lake exe mtg-tests
 ```
 
-The example passes a game-state fragment, an inline typed card definition, and a
+The version 1 example passes a game-state fragment, an inline typed card definition, and a
 selected player to the engine. The executable reads one UTF-8 JSON request from
 standard input until EOF.
 
@@ -80,6 +84,20 @@ response contract and [rule baseline](docs/rules-baseline.md) for the pinned
 Comprehensive Rules edition and verified scope. The snapshot and event log
 are trusted engine data; do not expose them to players as-is.
 
+## M2 game progression API
+
+Version 3 accepts a trusted extended game snapshot and an `act` or
+`advance` request with a budget for automatic ticks. The
+[play-cast example](examples/play-cast.json) first requests a target/payment
+choice for a demonstration spell. Committing the choice puts a fresh object
+on the stack. After two consecutive passes, the spell resolves; the next
+automatic tick checks state-based losses before granting priority.
+
+The response can require player input, request a pending choice, indicate
+game over, or suspend at an automatic cursor. Suspension is resumable, not
+a draw or other game outcome. See the [version 3 protocol](docs/protocol-v3.md)
+for the complete contract and limitations.
+
 ## Architecture
 
 ```text
@@ -98,14 +116,16 @@ JSON request → typed card definition + state + selected player
   validity and baseline views.
 - `Mtg/Rules/`, `Mtg/Proofs/`: relational and executable ordinary moves,
   recorded shuffles, replay and preservation theorems.
-- `Mtg/Protocol/`: version 2 codecs and dispatch, alongside the v1 protocol.
+- `Mtg/Play/`: typed turn and priority cursors, mana, card profiles,
+  explicit actions, automatic ticks and the bounded execution engine.
+- `Mtg/Protocol/`: version 2 and 3 codecs and dispatch, alongside v1.
 - `Main.lean`: process boundary; reads stdin and emits the JSON response.
 - `Tests.lean`, `Tests/`: state and protocol regression tests, including the
   actual CLI executable.
 
 The proofs establish properties of this restricted model, not fidelity to the
-full official rules. Future milestones will introduce turn progression,
-priority, stack resolution, replacement effects and a typed card DSL.
+full official rules. Future milestones will introduce richer game effects,
+trigger and replacement processing, and a typed card DSL.
 
 The first flagship milestone is proof-backed combo analysis. Loop detection is
 separate from loop verification and official shortcut adjudication. An
@@ -114,7 +134,7 @@ unverified repetition or an exhausted execution budget is not proof of a draw.
 ## Roadmap
 
 See the [roadmap issue](https://github.com/ayden94/lean-mtg/issues/1) and
-[M1](https://github.com/ayden94/lean-mtg/issues/3). The official
+[M2](https://github.com/ayden94/lean-mtg/issues/4). The official
 [Comprehensive Rules](https://magic.wizards.com/en/rules) are the intended
 normative source for future game semantics.
 

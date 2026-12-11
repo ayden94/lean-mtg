@@ -4,7 +4,8 @@ The roadmap is GitHub issue #1. Work on one scoped milestone at a time and
 identify the official Comprehensive Rules revision and rule numbers for
 implemented MTG semantics in `docs/rules-baseline.md`. M0 is an isolated
 life-effect prototype; M1 models ordinary two-player card objects and verified
-primitive transitions, not full game legality.
+primitive transitions; M2 adds a restricted turn/priority/life-spell game
+loop. None of these models establishes full game legality.
 
 - Keep game transitions pure and deterministic; validate inputs at the protocol
   edge. Expose choices and random outcomes as explicit inputs.
