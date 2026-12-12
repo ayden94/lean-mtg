@@ -2,6 +2,7 @@ import Mtg
 import Tests.StateProtocol
 import Tests.PlayProtocol
 import Tests.Combo
+import Tests.Loop
 
 open Lean Mtg
 
@@ -76,3 +77,4 @@ def main : IO Unit := do
   Mtg.Tests.runStateProtocolTests
   Mtg.Tests.M2.runPlayTests
   Mtg.Tests.M3.runComboTests
+  Mtg.Tests.M4.runLoopTests

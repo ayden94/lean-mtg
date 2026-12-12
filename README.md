@@ -4,7 +4,7 @@ An experimental, headless Magic: The Gathering rules engine written in Lean 4.
 The long-term goal is executable rules with machine-checked correctness
 properties, including interactions among all ordinary Comprehensive Rules cards.
 
-**Status: M3 — restricted turn/priority engine and combo scenario runner, not a full MTG engine.**
+**Status: M4 — proof-backed loop analysis for supported scenarios, not a full MTG engine.**
 The version 1 life-effect prototype remains supported. Version 2 adds
 ordinary face-up card snapshots, a verified cross-zone movement primitive,
 recorded library shuffle outcomes, deterministic replay and baseline visibility.
@@ -13,8 +13,11 @@ simple life-spell casting/payment, LIFO resolution, basic life/empty-draw
 state-based actions, cleanup choices, and resumable rule-linked execution.
 Version 4 adds a typed ability/effect program, local replacement and
 prevention, trigger ordering and basic creature SBAs in midstep combo
-scenarios. It does not implement combat, general continuous effects, a
-full card corpus, or proof-backed loop adjudication yet.
+scenarios. Version 5 checks exact and supported growing repetitions,
+proves equivalence of the resulting shortcut state to bounded replay,
+and separates voluntary shortcuts from verified mandatory draws.
+The engine does not implement combat, general continuous effects or a
+full card corpus.
 
 ## Quickstart
 
@@ -110,6 +113,15 @@ activation; resuming applies Mana Reflection and leaves the controller
 with six colorless mana. An ability source is resolved by its current
 object identity, not by a special-case card-pair rule.
 
+## M4 loop analysis API
+
+[Version 5](docs/protocol-v5.md) replays a proposed segment against
+the v4 engine. It can certify that Basalt Monolith returns to the same
+state, or adds three colorless mana per round with Mana Reflection.
+The other player can shorten a voluntary shortcut at their priority
+point and make a different choice. Only a confirmed mandatory chain,
+such as the supported Stuffy Doll/Pariah scenario, yields a loop draw.
+
 ## Architecture
 
 ```text
@@ -132,14 +144,16 @@ JSON request → typed card definition + state + selected player
   explicit actions, automatic ticks and the bounded execution engine.
 - `Mtg/Combo/`: typed v4 programs, event pipelines, stack and resumable
   priority, with proof-producing M1 zone moves and M2 mana/priority primitives.
-- `Mtg/Protocol/`: version 2–4 codecs and dispatch, alongside v1.
+- `Mtg/Loop/`: v5 deterministic replay, exact/additive certificates,
+  state-equivalent acceleration and scoped shortcut adjudication.
+- `Mtg/Protocol/`: version 2–5 codecs and dispatch, alongside v1.
 - `Main.lean`: process boundary; reads stdin and emits the JSON response.
 - `Tests.lean`, `Tests/`: state and protocol regression tests, including the
   actual CLI executable.
 
 The proofs establish properties of this restricted model, not fidelity to the
-full official rules. Future milestones will verify repeatable segments
-for loop adjudication and broaden the supported game mechanics.
+full official rules. Future milestones will broaden the supported
+mechanics and validate coverage on a larger card set.
 
 The first flagship milestone is proof-backed combo analysis. Loop detection is
 separate from loop verification and official shortcut adjudication. An
@@ -148,7 +162,7 @@ unverified repetition or an exhausted execution budget is not proof of a draw.
 ## Roadmap
 
 See the [roadmap issue](https://github.com/ayden94/lean-mtg/issues/1) and
-[M3](https://github.com/ayden94/lean-mtg/issues/5). The official
+[M4](https://github.com/ayden94/lean-mtg/issues/6). The official
 [Comprehensive Rules](https://magic.wizards.com/en/rules) are the intended
 normative source for future game semantics.
 

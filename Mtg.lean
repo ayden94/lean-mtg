@@ -14,3 +14,4 @@ import Mtg.Protocol.Dispatch
 import Mtg.Play.Engine
 import Mtg.Proofs.Play
 import Mtg.Combo.Engine
+import Mtg.Loop.Shortcut

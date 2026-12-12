@@ -74,6 +74,22 @@ reachability, full rules fidelity, or loop termination theorems. See
 [protocol v4](protocol-v4.md) for scenario setup, supported mechanics,
 state trust and official card references.
 
+## M4 repeat certificates and shortcuts
+
+| CR references | Owner | Supported boundary |
+| --- | --- | --- |
+| 733.1b, 733.2a | `Mtg/Loop/Replay.lean`, `Certificate.lean`, `Growth.lean` | Nonempty fixed priority-to-priority segments replay on v4; compare the full state or prove a uniform resource shift before accelerating. |
+| 733.2b–c | `Mtg/Loop/Shortcut.lean` | Other player explicitly agrees or names their earlier priority point; a shortened endpoint requires a different legal action. |
+| 104.4b, 733.4–5 | `Mtg/Loop/Shortcut.lean` | A certified mandatory trigger chain with no unresolved choice may yield a draw; never from exhaustion or a candidate. No player is made to activate an uninvolved object. |
+| 733.1c, 733.3, 733.6 | `Mtg/Loop/Shortcut.lean` | Tournament policy, arbitrary fragmented recurrence and conditional alternatives are not adjudicated; use a conservative result outside the checker. |
+
+`exact_repetition`, `growing_repetition`, `growing_from_start` and
+`certified_jump` prove state equivalence with iterative v4 replay.
+`act_addManaReserve` and `act_addMarkReserve` give the per-step resource
+commutation laws; `draw_needs_mandatory_certificate` separates adjudication
+from observation. See [protocol v5](protocol-v5.md) for the precise
+priority, resource and decision assumptions.
+
 ## Model scope
 
 `GameState.WellFormed` expresses structural validity of a two-player snapshot,
