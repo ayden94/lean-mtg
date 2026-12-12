@@ -1,4 +1,5 @@
 import Mtg.Combo.Sba
+import Mtg.Combo.Reserve
 
 namespace Mtg.Combo
 open Mtg.Play (lossOutcome)
@@ -197,11 +198,60 @@ def continueFrom (s : State) : Nat → Except Error Result
 def advance (s : State) (fuel : Nat) : Except Error Result :=
   if s.valid then continueFrom s fuel else .error .invalidState
 
-def act (s : State) (action : Action) (fuel : Nat) : Except Error Result := do
+private def actCore (s : State) (action : Action) (fuel : Nat) : Except Error Result := do
   unless s.valid do throw .invalidState
   let (next, events) ← checked (applyAction s action)
   let result ← continueFrom next fuel
   return { result with events := events ++ result.events }
+
+private def performPrepared (prep : Preparation) (action : Action) (fuel : Nat) :
+    Except Error Result :=
+  (actCore prep.core action fuel).map fun result => { result with state := prep.restore result.state }
+
+def act (s : State) (action : Action) (fuel : Nat) : Except Error Result :=
+  match s.cursor with
+  | .priority .. => performPrepared (s.prepare action) action fuel
+  | _ => actCore s action fuel
+
+theorem act_addManaReserve (s : State) (action : Action) (fuel : Nat) (result : Result)
+    (holder : PlayerId) (passed : Bool) (atPriority : s.cursor = .priority holder passed)
+    (affordable : action.paymentDemand.Within s.mana)
+    (step : act s action fuel = .ok result) (notEnded : result.state.cursor ≠ .stepEnded)
+    (extra : Play.PlayerMana) :
+    act (s.addManaReserve extra) action fuel =
+      .ok { result with state := result.state.addManaReserve extra } := by
+  have shifted : (s.addManaReserve extra).cursor = .priority holder passed := atPriority
+  simp only [act, atPriority, performPrepared] at step
+  simp only [act, shifted, State.prepare_addMana _ _ _ affordable, performPrepared]
+  cases base : actCore (s.prepare action).core action fuel with
+  | error reason => simp [base, Except.map] at step
+  | ok actual =>
+    simp [base, Except.map] at step ⊢
+    subst result
+    have notCoreEnded : actual.state.cursor ≠ .stepEnded := by
+      simpa only [Preparation.restore_cursor] using notEnded
+    rw [Preparation.restore_addMana _ _ _ notCoreEnded]
+    exact ⟨rfl, rfl⟩
+
+theorem act_addMarkReserve (s : State) (action : Action) (fuel : Nat) (result : Result)
+    (holder : PlayerId) (passed : Bool) (atPriority : s.cursor = .priority holder passed)
+    (id : ObjectId) (amount extra : Nat) (marks : s.damage = [⟨id, amount⟩])
+    (positive : 0 < amount) (protectedMark : s.indestructible id = true)
+    (step : act s action fuel = .ok result) :
+    act (s.addMarkReserve id extra) action fuel =
+      .ok { result with state := result.state.addMarkReserve id extra } := by
+  have shifted : (s.addMarkReserve id extra).cursor = .priority holder passed := atPriority
+  simp only [act, atPriority, performPrepared] at step
+  simp only [act, shifted]
+  rw [State.prepare_addMark _ _ _ _ _ marks positive protectedMark]
+  simp only [performPrepared]
+  cases base : actCore (s.prepare action).core action fuel with
+  | error reason => simp [base, Except.map] at step
+  | ok actual =>
+    simp [base, Except.map] at step ⊢
+    subst result
+    rw [Preparation.restore_addMark _ _ _ _ _ (State.prepare_mark _ _ _ _ marks positive protectedMark)]
+    exact ⟨rfl, rfl⟩
 
 theorem advance_zero (s : State) (valid : s.valid = true) :
     advance s 0 = .ok ⟨s, []⟩ := by
