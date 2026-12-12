@@ -4,7 +4,7 @@ An experimental, headless Magic: The Gathering rules engine written in Lean 4.
 The long-term goal is executable rules with machine-checked correctness
 properties, including interactions among all ordinary Comprehensive Rules cards.
 
-**Status: M4 — proof-backed loop analysis for supported scenarios, not a full MTG engine.**
+**Status: M5 — expanded mechanics and proof-backed loops in scoped scenarios, not a full MTG engine.**
 The version 1 life-effect prototype remains supported. Version 2 adds
 ordinary face-up card snapshots, a verified cross-zone movement primitive,
 recorded library shuffle outcomes, deterministic replay and baseline visibility.
@@ -16,8 +16,9 @@ prevention, trigger ordering and basic creature SBAs in midstep combo
 scenarios. Version 5 checks exact and supported growing repetitions,
 proves equivalence of the resulting shortcut state to bounded replay,
 and separates voluntary shortcuts from verified mandatory draws.
-The engine does not implement combat, general continuous effects or a
-full card corpus.
+Version 6 adds checked combat, evaluated characteristics, more than two
+seats, and a limited set of combat spells and face changes. It does not
+implement a full game or include a general card corpus.
 
 ## Quickstart
 
@@ -123,6 +124,15 @@ point and make a different choice. Only a confirmed mandatory chain,
 such as the supported Stuffy Doll/Pariah scenario, yields a loop draw,
 and only when neither player can intervene or both explicitly decline.
 
+## M5 mechanics scenario API
+
+[Version 6](docs/protocol-v6.md) executes combat from a checked scenario
+recipe. It models attack and block declarations, per-seat damage
+assignments, simultaneous damage, scoped characteristic layers, and
+APNAP trigger ordering. It can replay a player leaving combat at priority,
+or an explicit alternate-cost spell changing a creature before damage.
+See [M5 scope](docs/m5-scope.md) for the mechanics the replay does not cover.
+
 ## Architecture
 
 ```text
@@ -147,7 +157,9 @@ JSON request → typed card definition + state + selected player
   priority, with proof-producing M1 zone moves and M2 mana/priority primitives.
 - `Mtg/Loop/`: v5 deterministic replay, exact/additive certificates,
   state-equivalent acceleration and scoped shortcut adjudication.
-- `Mtg/Protocol/`: version 2–5 codecs and dispatch, alongside v1.
+- `Mtg/Mechanics/`: scoped expanded characteristics, combat, casts, face
+  changes, seating and deterministic priority.
+- `Mtg/Protocol/`: version 2–6 codecs and dispatch, alongside v1.
 - `Main.lean`: process boundary; reads stdin and emits the JSON response.
 - `Tests.lean`, `Tests/`: state and protocol regression tests, including the
   actual CLI executable.
@@ -163,7 +175,7 @@ unverified repetition or an exhausted execution budget is not proof of a draw.
 ## Roadmap
 
 See the [roadmap issue](https://github.com/ayden94/lean-mtg/issues/1) and
-[M4](https://github.com/ayden94/lean-mtg/issues/6). The official
+[M5](https://github.com/ayden94/lean-mtg/issues/7). The official
 [Comprehensive Rules](https://magic.wizards.com/en/rules) are the intended
 normative source for future game semantics.
 

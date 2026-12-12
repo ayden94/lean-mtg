@@ -3,6 +3,7 @@ import Mtg.Protocol.StateRequest
 import Mtg.Protocol.PlayRequest
 import Mtg.Protocol.ComboRequest
 import Mtg.Protocol.LoopRequest
+import Mtg.Protocol.MechanicsRequest
 
 namespace Mtg
 open Lean
@@ -10,6 +11,7 @@ open Lean
 def handleProtocolRequest (input : String) : Except Json Json := do
   let json ← (Json.parse input).mapError (fun message => (RequestError.invalidJson message).encodeJson)
   match json.getObjValAs? Nat "version" with
+  | .ok 6 => Mechanics.handleMechanicsRequest json
   | .ok 5 => Loop.handleLoopRequest json
   | .ok 4 => Combo.handleComboRequest json
   | .ok 3 => Play.handlePlayRequest json

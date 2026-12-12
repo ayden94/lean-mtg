@@ -90,6 +90,26 @@ commutation laws; `draw_needs_mandatory_certificate` separates adjudication
 from observation. See [protocol v5](protocol-v5.md) for the precise
 priority, resource and decision assumptions.
 
+## M5 expanded combat mechanics
+
+| CR references | Owner | Verified boundary |
+| --- | --- | --- |
+| 506.4, 508.1, 509.1, 510.1–4, 702.2–4/7/9/10/12/15/17/19/20/111 | `Mtg/Mechanics/Combat.lean`, `Battle.lean` | Player defenders, supported attack/block keywords, persistent blocked status, per-seat assignments, single damage batch, first/double strike, lifelink, deathtouch and trample. No planeswalker/battle targets, bands, combat taxes, general restrictions, requirements or damage replacements. |
+| 611–613, 707.2 | `Mtg/Mechanics/Layers.lean`, `Battle.lean` | Typed copy and face-down projection; fixed supported selectors/operations, separate copiable values, layer-before-timestamp order, reevaluated dependencies, cycle fallback and cross-layer target persistence. No arbitrary characteristic-defining expressions, rule creation, merged permanents or general dependency inference. |
+| 612.1–4, 603.6c, 603.10a, 704.3/5 | `Mtg/Mechanics/Layers.lean`, `Battle.lean`, `Scenario.lean` | Typed subtype edits reach death-trigger matching and the token descriptor. Use evaluated pre-death characteristics, including simultaneously dying sources, then collect triggers before priority. Creature deaths in the combat model are traced; it does not expose full graveyard interactions. |
+| 116, 701.27, 707.2, 708.2/5/7/8, 712.7/12/15 | `Mtg/Mechanics/Faces.lean`, `Scenario.lean`, `Mtg/Protocol/MechanicsRequest.lean` | Same-object transform, explicit paid turn-up and concealed public characteristics, including copying the face-down value. No deck-level MDFC casting, special face-down exile, or automatic reveal of hidden cards when leaving. |
+| 118.9, 601.2b/f/h/i, 608.2b/c/n | `Mtg/Mechanics/Casting.lean`, `Scenario.lean` | One alternative or normal mana cost, additional costs, fixed increases/reductions/minimum and atomic exact payment. One-target combat instants with typed effects; no general spell/turn legality, nonmana costs, variable costs or mana abilities in v6. |
+| 101.4, 104.1/3a, 117.3d/4, 603.3b, 800.4, 802 | `Mtg/Mechanics/Seats.lean`, `Battle.lean`, `Scenario.lean` | Rotating roster priority and APNAP, leaving during combat, combat against distinct defenders, terminal remaining-player outcome. Ordinary individual seats only; no teams, complete resource transitions or all player-departure exceptions. |
+
+Tests in `Tests/Combat.lean`, `Tests/Layers.lean`, `Tests/Faces.lean` and
+`Tests/MechanicInputs.lean` cover the scoped transition and CLI paths.
+`FacedObject.transform_preservesObject` and `LockedCost.pay_requiresExact`
+establish object-ID preservation and the exact-payment admission
+condition, not the completeness of face or casting rules. The
+Turing-machine paper component in `Tests/Combat.lean` runs the actual
+typed subtype edit, toughness death, trigger and replacement-token path;
+it is not a replay of the published full construction.
+
 ## Model scope
 
 `GameState.WellFormed` expresses structural validity of a two-player snapshot,
