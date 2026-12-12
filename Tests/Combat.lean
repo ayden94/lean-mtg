@@ -188,6 +188,25 @@ def runCombatTests : IO Unit := do
     (rescueExit == 1 && (match denied.getObjValAs? String "message" with
       | .ok message => message == reprStr ScenarioError.invalidSpell | _ => false))
 
+  let controlEffect : ContinuousEffect := {
+    id := 1, timestamp := 1, source := some anthem.object,
+    selector := .object first.object, changes := [.setController spectator] }
+  let controlField : Battlefield := { printed := [first, anthem], effects := [controlEffect] }
+  let declareAfterDeparture : List ScenarioAction :=
+    [.concede spectator, .declareAttackers active [⟨first.object, defender⟩]]
+  let (regainedExit, regained) ← replayWire players active controlField 3 declareAfterDeparture
+  expect "CLI v6: regaining control before combat does not allow attacking without haste"
+    (regainedExit == 1 &&
+      (regained.getObjValAs? String "message").toOption ==
+        some (reprStr (ScenarioError.combat .invalidAttackers)))
+  let (hasteExit, _) ← replayWire players active
+    { controlField with printed := [{ first with keywords := [.haste] }, anthem] }
+    3 declareAfterDeparture
+  expect "CLI v6: haste permits an attack immediately after a control change" (hasteExit == 0)
+  let (uninterruptedExit, _) ← replayWire players active
+    { controlField with effects := [] } 3 declareAfterDeparture
+  expect "CLI v6: an unrelated departure does not invalidate continuous control" (uninterruptedExit == 0)
+
   let duelPlayers : List CombatPlayer := [⟨active, 20⟩, ⟨defender, 20⟩]
   let duelField : Battlefield := { printed }
   let untilDamage : List ScenarioAction := [

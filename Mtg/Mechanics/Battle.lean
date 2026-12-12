@@ -94,16 +94,19 @@ private def Battle.deal (sources : List Combatant) (battle : Battle) (hit : Comb
   | none => damaged
 
 private def Battle.updateField (battle : Battle) (field : Battlefield) : Battle :=
-  let participants := battle.combat.participants
-  if participants.isEmpty then { battle with field } else
-    let before := battle.field.combatants
-    let after := field.combatants
-    let removed := participants.filter fun id =>
-      let controller (board : List Combatant) :=
-        (board.find? (·.object == id)).map Combatant.controller
-      let current := controller after
-      current.isNone || current != controller before
-    { battle with field, combat := removed.foldl Combat.remove battle.combat }
+  let before := battle.field.evaluate.evaluated
+  let after := field.evaluate.evaluated
+  -- Track control even for noncreatures: an object may become a creature later this turn.
+  let changed := after.filterMap fun object => do
+    let old ← before.find? (·.object == object.object)
+    if old.controller != object.controller then some object.object else none
+  let field := changed.foldl (fun field id => field.updateStatus id
+    fun status => { status with summoningSick := true }) field
+  let removed := battle.combat.participants.filter fun id =>
+    changed.contains id || !(after.find? (·.object == id)).any fun object =>
+      object.characteristics.cardTypes.contains "Creature" &&
+        object.characteristics.power.isSome && object.characteristics.toughness.isSome
+  { battle with field, combat := removed.foldl Combat.remove battle.combat }
 
 private def Battlefield.remove (field : Battlefield) (ids : List ObjectId) : Battlefield :=
   { field with
