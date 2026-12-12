@@ -53,6 +53,17 @@ private def validObject (s : State) (obj : GameObject) : Bool :=
     decide (obj.zone = .battlefield ∧
       (counter.kind = CounterKind.plusOne.label ∨ counter.kind = CounterKind.minusOne.label)))
 
+private def validDeath (s : State) (frame : Frame) (definition : String) (death : DeathOrigin) : Bool :=
+  decide (frame.context.source.value < death.graveyardObject.value ∧
+    death.graveyardObject.value < s.game.nextObjectId ∧ death.card.value < s.nextCardId ∧
+    (death.counters.map Counter.kind).Nodup) &&
+  (death.counters.all fun counter => decide (counter.WellFormed ∧
+    (counter.kind = CounterKind.plusOne.label ∨ counter.kind = CounterKind.minusOne.label))) &&
+  (match s.game.findObject death.graveyardObject with
+    | none => true
+    | some object => decide (object.zone = .graveyard object.card.owner ∧
+        object.card.id = death.card ∧ object.card.definitionId = definition))
+
 private def validFrame (s : State) (frame : Frame) : Bool :=
   let definition := match frame.origin with | .activated d _ | .triggered d _ => d
   decide (frame.context.source.value < s.game.nextObjectId) &&
@@ -62,9 +73,14 @@ private def validFrame (s : State) (frame : Frame) : Bool :=
       source.controller = some frame.context.controller)) &&
   (frame.instructions s).isSome &&
   (match frame.origin with
-    | .activated .. => frame.context.eventAmount = 0
+    | .activated .. => decide (frame.context.eventAmount = 0) && frame.context.death.isNone
     | .triggered d j => (s.profile d >>= fun p => p.triggered[j]?).any fun ability =>
-        decide ((ability.event = .damageToSource) ↔ 0 < frame.context.eventAmount)) &&
+        decide ((ability.event = .damageToSource) ↔ 0 < frame.context.eventAmount) &&
+        (match ability.event, frame.context.death with
+          | .sourceDies, some death => (s.game.findObject frame.context.source).isNone &&
+              validDeath s frame d death
+          | .sourceDies, none | _, some _ => false
+          | _, none => true)) &&
   (match Frame.targetRule s frame with
     | some .none => frame.context.target.isNone
     | some (.permanent _) =>
@@ -90,7 +106,6 @@ private def validTasks (s : State) (next : Continuation) : Bool :=
         | .activated d j => ((s.profile d >>= fun p => p.activated[j]?).any fun ability =>
             ability.isManaAbility && ability.cost.tap)
         | .triggered .. => false)
-    | .putAbility frame => validFrame s frame
     | .propose event used =>
       validEvent s event && decide used.Nodup &&
       used.all (fun ref => (s.permanent ref.source).any fun (_, profile) =>

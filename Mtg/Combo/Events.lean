@@ -37,9 +37,12 @@ def Trace.rules : Trace → List String
     | .counters .. => ["122"]
     | .damage .. => ["120.3", "120.4"]
     | .none => ["614.6"]
-  | .triggered _ => ["603.2", "603.3a", "603.6"]
-  | .putOnStack _ => ["603.3", "603.3b"]
-  | .activated _ => ["602.2"]
+  | .triggered frame => ["603.2", "603.3a", "603.6"] ++
+    (if frame.context.death.isSome then ["400.7e", "603.6c"] else [])
+  | .putOnStack frame => match frame.origin with
+    | .activated .. => ["602.2a"]
+    | .triggered .. => ["603.3", "603.3b"]
+  | .activated _ => ["602.2a", "602.2b"]
   | .manaAbility _ => ["605.1a", "605.3b"]
   | .resolved _ => ["117.4", "608.2c"]
   | .illegalTarget _ => ["608.2b"]
@@ -117,7 +120,11 @@ def registerTriggers (before : State) (applied : Applied) : State × List Trace 
       profile.triggered.zipIdx.filterMap fun (ability, index) =>
         if matchesTrigger source ability.event applied fresh then
           let amount := match applied.event with | .damage _ _ value => value | _ => 0
-          some (⟨.triggered profile.definitionId index, ⟨source.id, controller, none, amount⟩⟩ : Frame)
+          let death := if ability.event = .sourceDies then
+            applied.movement.map fun move => ⟨move.newId, move.cardId, source.counters⟩
+            else none
+          some (⟨.triggered profile.definitionId index,
+            ⟨source.id, controller, none, amount, death⟩⟩ : Frame)
         else none
     | _, _ => []
   ({ applied.state with waiting := applied.state.waiting ++ frames }, frames.map Trace.triggered)

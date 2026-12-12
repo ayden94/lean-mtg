@@ -180,12 +180,76 @@ private def testProtocol : IO Unit := do
     (rejected == 1 && code == "wrong_player" &&
       (match error.getObjVal? "state" with | .error _ => true | _ => false))
 
+private def wireAct (state : State) (action : Action) (expected : Status := .inputRequired)
+    (fuel : Nat := 100) : IO (State × List Trace) := do
+  let (exit, response) ← cli (wireRequest state fuel (some action))
+  let status ← decode (response.getObjValAs? Status "status")
+  check s!"v4 CLI expected {reprStr expected}, got {response.compress}"
+    (exit == 0 && decide (status = expected))
+  let wrapped ← decode (response.getObjValAs? (List Json) "events")
+  let traces ← wrapped.mapM fun event => decode (event.getObjValAs? Trace "event")
+  return (← decode (response.getObjValAs? State "state"), traces)
+
+private def testDeathContext : IO Unit := do
+  let dies : Profile := {
+    definitionId := "Test own-death abilities"
+    kinds := [.creature]
+    baseToughness := some 2
+    activated := [
+      { effects := [instruction (.life .controller (.gainLife 1))], cost := { sacrifice := true } }]
+    triggered := [
+      { event := .sourceDies, effects := [instruction (.move .source .exile)] },
+      { event := .sourceDies, effects := [
+        { effect := .life .controller (.gainLife 3), condition := .hasCounters .source .plusOne 1 },
+        instruction (.move .source .ownerHand)] }] }
+  let source := { permanent 1 .p1 dies with counters := [⟨"+1/+1", 1⟩] }
+  let start := scenario [dies] [source]
+  let (ordering, _) ← wireAct start (.activate .p1 ⟨1⟩ 0 none .empty) .choiceRequired
+  let (stacked, _) ← wireAct ordering (.orderTriggers .p1 [0, 1])
+  let (handoff, _) ← wireAct stacked (.pass .p1)
+  let (returned, _) ← wireAct handoff (.pass .p2)
+  check "Own-death trigger uses pre-sacrifice counters and moves the precise graveyard object"
+    (returned.game.life.playerOneLife == 23 &&
+      decide ((returned.game.objectsIn (.hand .p1)).map GameObject.id = [⟨21⟩]))
+  let (next, _) ← wireAct returned (.pass .p1)
+  let (stayed, _) ← wireAct next (.pass .p2)
+  check "Another death trigger cannot follow the card after its graveyard object leaves"
+    (stayed.game.objectsIn .exile |>.isEmpty)
+  check "Death trigger reference exception did not change the original physical or current hand ID"
+    (decide ((stayed.game.objectsIn (.hand .p1)).map
+      (fun object => (object.id, object.card.id)) = [(⟨21⟩, ⟨101⟩)]))
+
+private def testActivationBoundary : IO Unit := do
+  let prepared ← script (monolith false true) (monolithSegment.take 3)
+  let interrupt := Action.activate .p2 ⟨2⟩ 0 (some ⟨1⟩) .empty
+  let (announced, announcedTrace) ← wireAct prepared.state interrupt .suspended 0
+  let some frame := announced.stack.head? | throw (IO.userError "missing announced Seal frame")
+  check "At zero fuel Seal is on stack, sacrifice remains pending without priority"
+    (decide (announced.stack = frame :: prepared.state.stack ∧
+      frame.origin = .activated "Seal of Cleansing" 0 ∧
+      announcedTrace = [.activated frame, .putOnStack frame]) &&
+      (announced.permanent ⟨2⟩).isSome)
+  let (paid, paidTrace) ← wireAct prepared.state interrupt .suspended 1
+  check "One-tick Seal request places its frame before committing sacrifice"
+    (decide (paid.stack = announced.stack) && (paid.permanent ⟨2⟩).isNone &&
+      (match paidTrace with
+      | [.activated _, .putOnStack placed, .proposed (.move ..), .committed (.move ..) (some _)] =>
+        (Trace.rules (.putOnStack placed)).contains "602.2a"
+      | _ => false))
+  let resumed ← require (advance paid 100)
+  let straight ← step prepared.state interrupt
+  check "Splitting the activation exactly at the sacrifice preserves resulting state and trace"
+    (decide (resumed.state = straight.state ∧
+      paidTrace ++ resumed.events = straight.events))
+
 def runComboTests : IO Unit := do
   testManaAndIntervention
   testCostsAndSba
   testMandatoryAndResume
   testComposition
   testProtocol
+  testDeathContext
+  testActivationBoundary
   IO.println "Passed M3 card fixtures, replacements, APNAP, stack, SBA, and actual v4 CLI regressions."
 
 end Mtg.Tests.M3

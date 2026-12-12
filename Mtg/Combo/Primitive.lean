@@ -28,7 +28,11 @@ def Effect.propose (effect : Effect) (ctx : Context) (tappedForMana : Bool) : Ev
     .mana (ctx.player ref) kind amount (if tappedForMana then some ctx.source else none)
   | .tap ref => onObject ref (fun id => .tapped id true)
   | .untap ref => onObject ref (fun id => .tapped id false)
-  | .move ref zone => onObject ref (fun id => .move id zone ctx.controller .effect)
+  | .move ref zone =>
+    let object := match ref, ctx.death with
+      | .source, some death => some death.graveyardObject
+      | _, _ => ctx.object ref
+    object.elim .none (fun id => .move id zone ctx.controller .effect)
   | .sacrifice ref => onObject ref (fun id => .move id .ownerGraveyard ctx.controller .sacrifice)
   | .destroy ref => onObject ref (fun id => .move id .ownerGraveyard ctx.controller .destroy)
   | .createToken definition => .token ctx.controller definition

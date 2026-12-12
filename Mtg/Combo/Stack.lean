@@ -29,13 +29,15 @@ def activate (s : State) (actor : PlayerId) (source : ObjectId) (index : Nat)
   if ability.cost.tap && (decide (source ∈ s.tapped) ||
       (isCreature && decide (source ∈ s.summoningSick))) then
     throw .illegalCost
-  let ctx : Context := ⟨source, actor, target, 0⟩
+  let ctx : Context := ⟨source, actor, target, 0, none⟩
   let frame : Frame := ⟨.activated profile.definitionId index, ctx⟩
-  let tail := if ability.isManaAbility then [.execute frame 0 ability.cost.tap]
-    else [.putAbility frame]
+  let manaAbility := ability.isManaAbility
+  let tail := if manaAbility then [.execute frame 0 ability.cost.tap] else []
   let next : Continuation := ⟨actor, false, activationCosts ctx ability.cost ++ tail⟩
-  return ({ s with cursor := .automatic next, mana := s.mana.set actor (pool.subtract payment) },
-    [if ability.isManaAbility then .manaAbility frame else .activated frame])
+  let stack := if manaAbility then s.stack else frame :: s.stack
+  let events := if manaAbility then [.manaAbility frame] else [.activated frame, .putOnStack frame]
+  return ({ s with stack, cursor := .automatic next, mana := s.mana.set actor (pool.subtract payment) },
+    events)
 
 def pass (s : State) (actor : PlayerId) : Except Error (State × List Trace) := do
   let .priority holder passed := s.cursor | throw .wrongCursor
@@ -72,8 +74,6 @@ def executeTask (s : State) (next : Continuation) (task : Task) :
     Except Error (State × List Trace) := do
   match task with
   | .propose event applied => processEvent s next event applied
-  | .putAbility frame =>
-    return ({ s with stack := frame :: s.stack, cursor := .automatic next }, [.putOnStack frame])
   | .execute frame index tappedForMana =>
     let some effects := frame.instructions s | throw .invalidTransition
     let some instruction := effects[index]? |

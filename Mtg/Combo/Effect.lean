@@ -134,11 +134,18 @@ structure Profile where
   replacements : List Replacement := []
 deriving DecidableEq, Repr
 
+structure DeathOrigin where
+  graveyardObject : ObjectId
+  card : CardId
+  counters : List Counter
+deriving DecidableEq, Repr
+
 structure Context where
   source : ObjectId
   controller : PlayerId
   target : Option ObjectId
   eventAmount : Nat := 0
+  death : Option DeathOrigin := none
 deriving DecidableEq, Repr
 
 def Context.object (context : Context) : ObjectRef → Option ObjectId

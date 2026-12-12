@@ -7,7 +7,7 @@ open Lean
 deriving instance FromJson, ToJson for ObjectRef, PlayerRef, Recipient, CounterKind
 deriving instance FromJson, ToJson for Destination, PermanentKind, TargetRule
 deriving instance FromJson, ToJson for Condition, Effect, Instruction, Cost, Activated
-deriving instance FromJson, ToJson for TriggerPattern, Triggered, Replacement, Profile, Context
+deriving instance FromJson, ToJson for TriggerPattern, Triggered, Replacement, Profile, DeathOrigin, Context
 deriving instance FromJson, ToJson for Victim, MoveCause, Event, RuleRef, Origin, Frame
 deriving instance FromJson, ToJson for Task, Continuation, Input, Cursor, DamageMark, State
 deriving instance FromJson, ToJson for Action, Status, Trace

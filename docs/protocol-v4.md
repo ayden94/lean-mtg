@@ -70,8 +70,10 @@ cursor provides the waiting choice and its owner.
   on creatures.
 - `stack`: top-first ability frames with a catalog origin (definition
   and index), activating/triggering player, source ID, nullable target
-  and captured triggering damage amount. Frames survive loss of
-  their source. `waiting` holds registered triggers not yet stacked.
+  and captured triggering damage amount. Own-death frames also record
+  their source's last-known counters and exact first graveyard object.
+  Frames survive loss of their source. `waiting` holds registered
+  triggers not yet stacked.
 - `cursor`: `priority`, `automatic`, `choose`, `stepEnded` or
   `gameOver`. Automatic/choice continuations are trusted engine
   output; a host should round-trip them, not construct or patch them.
@@ -95,8 +97,9 @@ several compete. Commit and trigger registration inspect the resulting
 event, not the unmodified proposal.
 
 An activation checks the current source, target, exact mana payment and
-tap/summoning-sickness requirements. Its nonmana costs execute before
-priority, including any applicable replacements. These internal
+tap/summoning-sickness requirements. A nonmana ability is put onto the
+stack at announcement, before its automatic tap/counter/sacrifice cost
+events. Costs and applicable replacements complete before priority. These internal
 continuation states may suspend but never grant response priority in
 the middle of a cost or resolving ability. In this subset an untargeted,
 unconditional single add-mana instruction to the controller is the
@@ -106,7 +109,12 @@ misclassified. Stack resolution checks current target legality, completes
 every instruction, then checks supported SBAs before granting priority.
 
 Supported trigger patterns are own damage, own death, and another
-creature entering. Death uses the pre-event source. Non-targeted pending
+creature entering. Death uses the pre-event source for counter guards;
+`move` on `source` in an own-death program can use the exact first
+graveyard object. If that object is gone, it does not follow the
+physical card to another zone. Other object references select current
+IDs only; they do not implement general last-known information.
+Non-targeted pending
 triggers are stacked active player first, then nonactive player; each
 chooses their own order if there is more than one. Supported SBAs include
 life loss, toughness, lethal damage and indestructible, an invalid

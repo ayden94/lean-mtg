@@ -44,7 +44,6 @@ deriving DecidableEq, Repr
 inductive Task where
   | execute (frame : Frame) (instruction : Nat) (tappedForMana : Bool := false)
   | propose (event : Event) (applied : List RuleRef := [])
-  | putAbility (frame : Frame)
 deriving DecidableEq, Repr
 
 structure Continuation where
@@ -98,8 +97,11 @@ def State.permanent (s : State) (id : ObjectId) : Option (GameObject × Profile)
 def State.marked (s : State) (id : ObjectId) : Nat :=
   ((s.damage.find? fun mark => decide (mark.object = id)).map DamageMark.amount).getD 0
 
+def CounterKind.count (kind : CounterKind) (counters : List Counter) : Nat :=
+  ((counters.find? fun counter => counter.kind == kind.label).map Counter.amount).getD 0
+
 def GameObject.counterAmount (object : GameObject) (kind : CounterKind) : Nat :=
-  ((object.counters.find? fun counter => counter.kind == kind.label).map Counter.amount).getD 0
+  kind.count object.counters
 
 def State.creature (s : State) (id : ObjectId) : Bool :=
   match s.permanent id with
@@ -113,8 +115,10 @@ def State.condition (s : State) (ctx : Context) : Condition → Bool
   | .isTapped object =>
     (ctx.object object).any fun id => decide (id ∈ s.tapped)
   | .hasCounters object kind atLeast =>
-    (ctx.object object >>= s.permanent).any fun (obj, _) =>
-      decide (atLeast ≤ GameObject.counterAmount obj kind)
+    let counters := match object, ctx.death with
+      | .source, some death => some death.counters
+      | _, _ => (ctx.object object >>= s.permanent).map (GameObject.counters ∘ Prod.fst)
+    counters.any fun list => decide (atLeast ≤ kind.count list)
   | .lifeAtLeast player amount => decide (Int.ofNat amount ≤ s.game.life.life (ctx.player player))
 
 def Frame.instructions (s : State) (frame : Frame) : Option (List Instruction) :=
