@@ -178,6 +178,15 @@ private def testWire : IO Unit := do
   expect "v5 mandatory result names the official rule and draw only after certification"
     (forcedExit == 0 && decide (forced.classification = .mandatory ∧ forced.outcome = some .draw) &&
       !forced.interventionPending && forced.rules.contains "104.4b")
+  let unopposed : Proposal := ⟨.p1, dollSegment, 2⟩
+  for response in [Response.accept .p2, Response.shorten .p2 0 1] do
+    let (drawExit, adjudicated) ← wire "shortcut" entered budget
+      [("proposal", toJson unopposed), ("response", toJson response)]
+    let status ← decode (adjudicated.getObjValAs? String "status")
+    let outcome ← decode (adjudicated.getObjValAs? Mtg.Play.Outcome "outcome")
+    let noState := match adjudicated.getObjVal? "state" with | .error _ => true | _ => false
+    expect "An unopposed mandatory chain stays terminal at both shortcut boundaries"
+      (drawExit == 0 && status == "gameOver" && decide (outcome = .draw) && noState)
 
 private def testMandatoryIntervention : IO Unit := do
   let start := scenario [doll, pariah, cleansingSeal]

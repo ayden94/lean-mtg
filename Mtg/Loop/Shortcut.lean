@@ -177,6 +177,7 @@ def takeShortcut (s : State) (proposal : Proposal) (response : Response) (budget
       let _ ← boundedCheck s proposal.actions budget proposal.rounds
       pure (none, false)
     | .error reason => throw reason
+  let unopposed := mandatory && !hasPotentialIntervention s
   let finishRound := fun n =>
     match cert with
     | some evidence => Except.ok (evidence.recurrence.jump s n)
@@ -184,7 +185,8 @@ def takeShortcut (s : State) (proposal : Proposal) (response : Response) (budget
   match response with
   | .accept responder =>
     unless responder = proposal.proposer.other do throw .invalidResponse
-    return .taken (← finishRound proposal.rounds) proposal.rounds
+    if unopposed then return .mandatoryDraw
+    else return .taken (← finishRound proposal.rounds) proposal.rounds
   | .declineIntervention responder proposerDeclines =>
     unless responder = proposal.proposer.other ∧ proposerDeclines = true ∧ mandatory = true do
       throw .invalidResponse
@@ -195,7 +197,8 @@ def takeShortcut (s : State) (proposal : Proposal) (response : Response) (budget
     let checkpoint ← replayState (← finishRound round) budget.automatic (proposal.actions.take index)
     let (decision, _) ← replayStep checkpoint proposed budget.automatic
     unless decision.actor = responder do throw .invalidResponse
-    return .intervene checkpoint decision round index
+    if unopposed then return .mandatoryDraw
+    else return .intervene checkpoint decision round index
 
 def performIntervention (s : State) (proposal : Proposal) (response : Response)
     (different : Action) (budget : Budget) : Except Stop Result := do

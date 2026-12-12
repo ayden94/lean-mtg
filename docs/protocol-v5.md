@@ -71,7 +71,8 @@ neither the first mana gain nor the error proves an infinite loop.
 ```
 
 The player with priority proposes the sequence and a positive finite
-count. The other player must accept or shorten it. An accepted shortcut
+count. The other player must accept or shorten it. Except for an
+unopposed mandatory draw, an accepted shortcut
 returns `status:"taken"`, the resulting `state`, completed `rounds`, and
 CR 733.2 references. A certificate fast-forwards the state; a legal
 bounded shortcut without a certificate replays each round under the
@@ -96,8 +97,11 @@ action or wrong actor, and runs the alternative under v4 semantics.
 If it suspends during the new action, the returned v4 state can resume
 with v4 `advance`.
 
-The same shortening procedure is available for a certified mandatory
-chain when a player elects to intervene. For example, if the opponent
+For a certified mandatory chain with no potential intervention, both
+`accept` and a valid `shorten` return `gameOver` with a draw, not a
+playable state or a prompt for an impossible action. When a player
+can potentially intervene, the same shortening procedure is available.
+For example, if the opponent
 has Seal of Cleansing, they can shorten at their pass and destroy Pariah
 instead. If both players expressly decline intervention in the ongoing
 chain, submit `operation:"shortcut"` with:
