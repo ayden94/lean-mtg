@@ -37,6 +37,14 @@ private def testManaAndIntervention : IO Unit := do
       decide ((settled.state.game.objectsIn (.graveyard .p1)).map GameObject.id = [⟨21⟩]))
 
 private def testCostsAndSba : IO Unit := do
+  -- Wizards' 2018-12-07 rulings distinguish paying a cost from resolving the ability.
+  for withVizier in [false, true] do
+    let paid ← script (druidScenario withVizier) (druidSegment.take 2)
+    let some (creature, _) := paid.state.permanent ⟨1⟩
+      | throw (IO.userError "Druid disappeared after the first cost")
+    check "Druid ruling: while the untap ability is on the stack, Druid remains tapped and the cost is paid"
+      (decide (paid.state.stack.length = 1 ∧ (⟨1⟩ : ObjectId) ∈ paid.state.tapped) &&
+        GameObject.counterAmount creature .minusOne == (if withVizier then 0 else 1))
   let one ← script (druidScenario) druidSegment
   let some (creature, _) := one.state.permanent ⟨1⟩ | throw (IO.userError "first Druid cycle")
   check "Druid: first cycle has a -1/-1 counter and one mana"

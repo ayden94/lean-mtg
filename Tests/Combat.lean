@@ -223,6 +223,23 @@ def runCombatTests : IO Unit := do
   expect "CLI v6: defending player assigns last -> both lethal hits commit together"
     (duelExit == 0 && (match noCreatures with | .ok [] => true | _ => false))
 
+  -- Compare survival with XMage FirstStrikeTest in both combat roles.
+  for strikesFirst in [first, second] do
+    let victim := if strikesFirst.object == first.object then second else first
+    let field : Battlefield := { printed := printed.map fun object =>
+      if object.object == strikesFirst.object then { object with keywords := [.firstStrike] }
+      else object }
+    let hit : CombatDamage := ⟨strikesFirst.object, .creature victim.object, 2⟩
+    let .ok initial := Scenario.start duelPlayers active field 3
+      | throw (IO.userError "First-strike comparison fixture was rejected")
+    let final ← run initial (untilDamage ++ [
+      .assignDamage active (if strikesFirst.controller == active then [hit] else []),
+      .assignDamage defender (if strikesFirst.controller == defender then [hit] else []),
+      .pass active, .pass defender, .assignDamage active [], .assignDamage defender []])
+    expect "XMage comparison: first striker survives, regular creature dies, and no player takes damage"
+      (decide (final.battle.field.printed.map Evaluated.object = [strikesFirst.object] ∧
+        final.battle.seats = duelPlayers))
+
   let survivors : Battlefield := { printed := printed.map fun object =>
     { object with characteristics := { object.characteristics with toughness := some 3 } } }
   let .ok survivingDuel := Scenario.start duelPlayers active survivors 3

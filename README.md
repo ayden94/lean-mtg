@@ -4,7 +4,7 @@ An experimental, headless Magic: The Gathering rules engine written in Lean 4.
 The long-term goal is executable rules with machine-checked correctness
 properties, including interactions among all ordinary Comprehensive Rules cards.
 
-**Status: M5 — expanded mechanics and proof-backed loops in scoped scenarios, not a full MTG engine.**
+**Status: M6 — versioned card coverage and validation in scoped scenarios, not a full MTG engine.**
 The version 1 life-effect prototype remains supported. Version 2 adds
 ordinary face-up card snapshots, a verified cross-zone movement primitive,
 recorded library shuffle outcomes, deterministic replay and baseline visibility.
@@ -71,7 +71,7 @@ Successful response (formatted for readability):
 The other supported effect is `gainLife`. Both effects require a nonnegative
 integer amount; life totals are signed integers. Valid player identifiers are
 `p1` and `p2`. The card identifier must be nonempty, but is only descriptive:
-there is no Oracle card lookup yet. Unknown JSON properties are ignored. Invalid
+this v1 operation does not look up Oracle identities. Unknown JSON properties are ignored. Invalid
 JSON or unsupported requests produce a JSON response with `status: "error"`,
 an error code (`invalid_json` or `invalid_request`), a message, and exit code `1`.
 Successful requests exit with code `0`.
@@ -133,6 +133,14 @@ APNAP trigger ordering. It can replay a player leaving combat at priority,
 or an explicit alternate-cost spell changing a creature before damage.
 See [M5 scope](docs/m5-scope.md) for the mechanics the replay does not cover.
 
+## M6 versioned catalog API
+
+[Version 7](docs/protocol-v7.md) looks up original typed card definitions at a
+pinned catalog revision and reports per-ability status. It does not guess at
+missing or unsupported semantics. The [scope and coverage](docs/m6-scope.md)
+and [independent validation](docs/m6-validation.md) distinguish the inventory
+target from the small set of executable profiles and tested interactions.
+
 ## Architecture
 
 ```text
@@ -159,7 +167,8 @@ JSON request → typed card definition + state + selected player
   state-equivalent acceleration and scoped shortcut adjudication.
 - `Mtg/Mechanics/`: scoped expanded characteristics, combat, casts, face
   changes, seating and deterministic priority.
-- `Mtg/Protocol/`: version 2–6 codecs and dispatch, alongside v1.
+- `Mtg/Corpus.lean`: versioned card definitions and checked profile lookup.
+- `Mtg/Protocol/`: version 2–7 codecs and dispatch, alongside v1.
 - `Main.lean`: process boundary; reads stdin and emits the JSON response.
 - `Tests.lean`, `Tests/`: state and protocol regression tests, including the
   actual CLI executable.
@@ -175,13 +184,12 @@ unverified repetition or an exhausted execution budget is not proof of a draw.
 ## Roadmap
 
 See the [roadmap issue](https://github.com/ayden94/lean-mtg/issues/1) and
-[M5](https://github.com/ayden94/lean-mtg/issues/7). The official
+[M6](https://github.com/ayden94/lean-mtg/issues/8). The official
 [Comprehensive Rules](https://magic.wizards.com/en/rules) are the intended
 normative source for future game semantics.
 
 ## License
 
 The engine source code is licensed under the [MIT License](LICENSE).
-This project is unofficial and does not currently distribute a third-party
-card corpus or artwork. Future card-data distribution is tracked in
-[M6](https://github.com/ayden94/lean-mtg/issues/8).
+This project is unofficial and does not distribute a third-party card corpus
+or artwork. See the [M6 distribution boundary](docs/m6-scope.md#distribution-boundary).
