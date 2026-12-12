@@ -58,7 +58,7 @@ def runCombatTests : IO Unit := do
   let premature : List CombatDamage :=
     [⟨attacker.object, .creature guard.object, 2⟩, ⟨attacker.object, .creature wing.object, 2⟩,
      ⟨attacker.object, .player defender, 1⟩]
-  let first := firstStrikeParticipants board blocked
+  let first := firstStrikeParticipants board [attacker.object, guard.object, wing.object]
   expect "First strike: double striker vs two regular blockers -> only the attacker assigns"
     (decide (first = [attacker.object]) && accepts (checkCombatDamage board blocked .first noOverflow))
   expect "Trample: overflow before every blocker is assigned lethal -> rejected"
@@ -103,6 +103,7 @@ def runCombatTests : IO Unit := do
     combat := {
       active, opponents := [defender],
       engagements := [⟨⟨attacker.object, defender⟩, [guard.object], true, true⟩],
+      blocking := [guard.object],
       cursor := .damage .single } }
   let assigned : List CombatDamage :=
     [⟨attacker.object, .creature guard.object, 3⟩, ⟨guard.object, .creature attacker.object, 2⟩]
@@ -249,6 +250,31 @@ def runCombatTests : IO Unit := do
   let afterNoDeclaration ← run sole [.declareAttackers active [], .pass active, .pass defender]
   expect "No declared attackers: skip both the blockers and combat damage steps"
     (decide (afterNoDeclaration.battle.combat.cursor = .endCombat))
+
+  let ordinary := { first with object := ⟨3⟩ }
+  let strikeBlocker := { second with keywords := [.firstStrike] }
+  for keywords in [[CombatKeyword.firstStrike], []] do
+    let field : Battlefield := { printed := [first, { strikeBlocker with keywords }, ordinary] }
+    let .ok strike := Scenario.start duelPlayers active field 5 [shrinkSpell]
+      | throw (IO.userError "Strike blocker fixture was rejected")
+    let damage ← run strike [
+      .declareAttackers active [⟨first.object, defender⟩, ⟨ordinary.object, defender⟩],
+      .pass active, .pass defender,
+      .declareBlockers defender [⟨strikeBlocker.object, first.object⟩],
+      .cast active shrinkSpell.object first.object {} {},
+      .pass active, .pass defender, .pass active, .pass defender]
+    let normalHit := ScenarioAction.assignDamage active [⟨ordinary.object, .player defender, 2⟩]
+    let damage ← if keywords.isEmpty then pure damage else do
+      expect "Surviving first-strike blocker with no recipient: ordinary damage is illegal in first step"
+        (match damage.act normalHit with | .error (.combat .invalidDamage) => true | _ => false)
+      let intermediate ← run damage [.assignDamage active [], .assignDamage defender []]
+      expect "Surviving first-strike blocker: empty first-strike batch still grants priority"
+        (decide (intermediate.cursor = .priority ⟨active, []⟩ ∧
+          intermediate.battle.seats = duelPlayers))
+      run intermediate [.pass active, .pass defender]
+    let hit ← run damage [normalHit, .assignDamage defender []]
+    expect "Ordinary attacker deals damage in regular step; blocker with no recipient assigns none"
+      (decide (hit.battle.seats = [⟨active, 20⟩, ⟨defender, 18⟩]))
 
   let combatSpell : CombatSpell := {
     object := ⟨3⟩, owner := active, effect := .changeStats (.adjustStats 1 1),

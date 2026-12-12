@@ -97,9 +97,9 @@ inductive StrikeStep where
   | single | first | second (firstEligible : List ObjectId)
 deriving DecidableEq, Repr
 
-def firstStrikeParticipants (board : List Combatant) (combat : List Engagement) : List ObjectId :=
-  (combat.flatMap fun engagement => engagement.attack.attacker :: engagement.blockers)
-    |>.filter fun id => (findCombatant board id).any fun c => c.has .firstStrike || c.has .doubleStrike
+def firstStrikeParticipants (board : List Combatant) (participants : List ObjectId) : List ObjectId :=
+  participants.filter fun id =>
+    (findCombatant board id).any fun c => c.has .firstStrike || c.has .doubleStrike
 
 private def StrikeStep.eligible (step : StrikeStep) (creature : Combatant) : Bool :=
   match step with
@@ -165,6 +165,7 @@ structure Combat where
   opponents : List Seat
   declaredDefenders : List Seat := []
   engagements : List Engagement := []
+  blocking : List ObjectId := []
   cursor : CombatCursor := .attackers
 deriving DecidableEq, Repr
 
@@ -181,7 +182,13 @@ inductive CombatEvent where
 deriving DecidableEq, Repr
 
 def Combat.remove (combat : Combat) (id : ObjectId) : Combat :=
-  { combat with engagements := removeFromCombat combat.engagements id }
+  { combat with
+    engagements := removeFromCombat combat.engagements id
+    blocking := combat.blocking.filter (· != id) }
+
+-- A blocker remains in combat even when all of its damage recipients are gone.
+def Combat.participants (combat : Combat) : List ObjectId :=
+  combat.engagements.map (·.attack.attacker) ++ combat.blocking
 
 def Combat.departure (combat : Combat) (seat : Seat) : Combat :=
   let cursor := match combat.cursor with
@@ -217,16 +224,18 @@ def Combat.advance (combat : Combat) (board : List Combatant) (action : CombatAc
     unless actor = defender do throw .invalidBlockers
     let engagements ← declareBlockers board actor combat.engagements blocks
     let cursor := if rest.isEmpty then CombatCursor.afterBlockers else .blockers rest
-    return ({ combat with engagements, cursor }, [])
+    return ({ combat with
+      engagements, blocking := combat.blocking ++ blocks.map Block.blocker,
+      cursor }, [])
   | .afterBlockers, .endPriority =>
     let cursor :=
-      CombatCursor.damage (if (firstStrikeParticipants board combat.engagements).isEmpty then
+      CombatCursor.damage (if (firstStrikeParticipants board combat.participants).isEmpty then
         .single else .first)
     return ({ combat with cursor }, [])
   | .damage step, .assign batch =>
     checkCombatDamage board combat.engagements step batch
     let next := match step with
-      | .first => some (StrikeStep.second (firstStrikeParticipants board combat.engagements))
+      | .first => some (StrikeStep.second (firstStrikeParticipants board combat.participants))
       | _ => none
     return ({ combat with cursor := .afterDamage next }, [.dealDamage batch])
   | .afterDamage next, .endPriority =>

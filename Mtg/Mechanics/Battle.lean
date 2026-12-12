@@ -94,10 +94,10 @@ private def Battle.deal (sources : List Combatant) (battle : Battle) (hit : Comb
   | none => damaged
 
 private def Battle.updateField (battle : Battle) (field : Battlefield) : Battle :=
-  if battle.combat.engagements.isEmpty then { battle with field } else
+  let participants := battle.combat.participants
+  if participants.isEmpty then { battle with field } else
     let before := battle.field.combatants
     let after := field.combatants
-    let participants := battle.combat.engagements.flatMap fun e => e.attack.attacker :: e.blockers
     let removed := participants.filter fun id =>
       let controller (board : List Combatant) :=
         (board.find? (·.object == id)).map Combatant.controller
