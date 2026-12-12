@@ -24,6 +24,7 @@ structure Analysis where
   recurrence : Option Recurrence := none
   decisions : List Decision := []
   outcome : Option Outcome := none
+  interventionPending : Bool := false
   verifiedRounds : Nat := 0
   rules : List String := []
   deriving DecidableEq, Repr
@@ -46,10 +47,16 @@ private def involved (events : List Trace) : List ObjectId :=
     | .committed (.damage source (.player _) _) _ => [source]
     | _ => []).eraseDups
 
-private def noInvolvedChoice (s : State) (id : ObjectId) : Bool :=
+private def cannotActivate (s : State) (id : ObjectId) : Bool :=
   (s.permanent id).any fun (_, p) =>
     p.activated.all fun ability => ability.cost.tap &&
       decide (id ∈ s.tapped ∨ (.creature ∈ p.kinds ∧ id ∈ s.summoningSick))
+
+-- A forcedChain never changes the battlefield, tap status or summoning sickness.
+-- Ignore affordability and targets here: the test must not miss an intervention
+-- that only becomes legal at a later priority point (e.g. with more mana).
+def hasPotentialIntervention (s : State) : Bool :=
+  (s.game.objectsIn .battlefield).any fun obj => !cannotActivate s obj.id
 
 private def forcedChain (s : State) (observed : Replay) : Bool :=
   observed.decisions.all (fun d => match d.action with | .pass _ => true | _ => false) &&
@@ -61,7 +68,7 @@ private def forcedChain (s : State) (observed : Replay) : Bool :=
     | .committed (.move ..) _ | .committed (.token ..) _ | .committed (.tapped ..) _
     | .committed (.counters ..) _ => false
     | _ => true) &&
-  (involved observed.events).all (noInvolvedChoice s)
+  (involved observed.events).all (cannotActivate s)
 
 private def classify (s : State) (segment : List Action) (first : Replay) : Classification :=
   match optionalActors segment with
@@ -91,8 +98,11 @@ def analyze (s : State) (actions : List Action) (budget : Budget)
       let classification := classify s actions cert.first
       match classification with
       | .mandatory =>
+        let pending := hasPotentialIntervention s
         { classification, recurrence := some cert.recurrence, decisions := cert.first.decisions
-          outcome := some .draw, rules := ["104.4b", "733.4", "733.5"] }
+          interventionPending := pending
+          outcome := if pending then none else some .draw
+          rules := if pending then ["733.2b", "733.5"] else ["104.4b", "733.4", "733.5"] }
       | .voluntary =>
         { classification, recurrence := some cert.recurrence, decisions := cert.first.decisions
           rules := ["733.1b", "733.2a"] }
@@ -114,14 +124,15 @@ theorem draw_needs_mandatory_certificate (s : State) (actions : List Action)
     (draw : (analyze s actions budget bounded).outcome = some .draw) :
     ∃ cert : Certificate s budget.automatic actions,
       certify s budget.automatic actions = .ok cert ∧
-      classify s actions cert.first = .mandatory := by
+      classify s actions cert.first = .mandatory ∧ hasPotentialIntervention s = false := by
   unfold analyze at draw
   split at draw
   · simp [stopped] at draw
   · cases h : certify s budget.automatic actions with
     | ok cert =>
       cases status : classify s actions cert.first <;> simp [h, status, stopped] at draw
-      exact ⟨cert, rfl, status⟩
+      cases possible : hasPotentialIntervention s <;> simp [possible] at draw
+      exact ⟨cert, rfl, status, rfl⟩
     | error reason =>
       cases reason <;> simp [h, stopped] at draw
       cases bounded <;> simp at draw
@@ -136,11 +147,13 @@ structure Proposal where
 inductive Response where
   | accept (actor : PlayerId)
   | shorten (actor : PlayerId) (round : Nat) (actionIndex : Nat)
+  | declineIntervention (actor : PlayerId) (proposerDeclines : Bool)
   deriving DecidableEq, Repr
 
 inductive Shortcut where
   | taken (state : State) (rounds : Nat)
   | intervene (state : State) (decision : Decision) (completedRounds : Nat) (actionIndex : Nat)
+  | mandatoryDraw
   deriving DecidableEq, Repr
 
 private def validProposal (s : State) (proposal : Proposal) (budget : Budget) :
@@ -154,13 +167,15 @@ private def validProposal (s : State) (proposal : Proposal) (budget : Budget) :
 def takeShortcut (s : State) (proposal : Proposal) (response : Response) (budget : Budget) :
     Except Stop Shortcut := do
   validProposal s proposal budget
-  let cert ← match certify s budget.automatic proposal.actions with
+  let (cert, mandatory) ← match certify s budget.automatic proposal.actions with
     | .ok cert =>
-      if classify s proposal.actions cert.first = .voluntary then pure (some cert)
-      else throw .notShortcuttable
+      match classify s proposal.actions cert.first with
+      | .voluntary => pure (some cert, false)
+      | .mandatory => pure (some cert, true)
+      | _ => throw .notShortcuttable
     | .error .noInvariant =>
       let _ ← boundedCheck s proposal.actions budget proposal.rounds
-      pure none
+      pure (none, false)
     | .error reason => throw reason
   let finishRound := fun n =>
     match cert with
@@ -170,6 +185,10 @@ def takeShortcut (s : State) (proposal : Proposal) (response : Response) (budget
   | .accept responder =>
     unless responder = proposal.proposer.other do throw .invalidResponse
     return .taken (← finishRound proposal.rounds) proposal.rounds
+  | .declineIntervention responder proposerDeclines =>
+    unless responder = proposal.proposer.other ∧ proposerDeclines = true ∧ mandatory = true do
+      throw .invalidResponse
+    return .mandatoryDraw
   | .shorten responder round index =>
     unless responder = proposal.proposer.other ∧ round < proposal.rounds do throw .invalidResponse
     let some proposed := proposal.actions[index]? | throw .invalidResponse

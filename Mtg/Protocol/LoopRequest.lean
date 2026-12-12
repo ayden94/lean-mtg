@@ -31,6 +31,9 @@ private def encodeShortcut : Shortcut → Json
     response "interventionRequired" [("state", toJson state), ("decision", toJson decision),
       ("completedRounds", toJson rounds), ("actionIndex", toJson index),
       ("rules", toJson (["733.2b", "733.2c"] : List String))]
+  | .mandatoryDraw =>
+    response "gameOver" [("outcome", toJson Mtg.Play.Outcome.draw),
+      ("rules", toJson (["104.4b", "733.4", "733.5"] : List String))]
 
 private def encodeIntervention (result : Combo.Result) : Json :=
   response "intervened" [("state", toJson result.state), ("scenarioStatus", toJson result.state.cursor.status),

@@ -3,7 +3,7 @@ import Tests.ComboFixture
 namespace Mtg.Tests.M4
 open Mtg.Combo Mtg.Loop
 open Mtg.Tests.M3 (monolith colorless monolithSegment druidScenario druidSegment dollScenario dollStart
-  dollSegment doll pariah permanent scenario instruction)
+  dollSegment doll pariah cleansingSeal permanent scenario instruction)
 open Lean
 
 private def expect (label : String) (condition : Bool) : IO Unit :=
@@ -177,7 +177,50 @@ private def testWire : IO Unit := do
   let forced ← decode (mandatory.getObjValAs? Analysis "analysis")
   expect "v5 mandatory result names the official rule and draw only after certification"
     (forcedExit == 0 && decide (forced.classification = .mandatory ∧ forced.outcome = some .draw) &&
-      forced.rules.contains "104.4b")
+      !forced.interventionPending && forced.rules.contains "104.4b")
+
+private def testMandatoryIntervention : IO Unit := do
+  let start := scenario [doll, pariah, cleansingSeal]
+    [permanent 1 .p1 doll, permanent 2 .p1 pariah, permanent 3 .p2 cleansingSeal]
+  let ready ← must (replayState start 100 dollStart)
+  let (exit, response) ← wire "analyze" ready budget [("actions", toJson dollSegment)]
+  let report ← decode (response.getObjValAs? Analysis "analysis")
+  expect "Mandatory pass path is certified, but the available opponent intervention defers outcome"
+    (exit == 0 && report.interventionPending && decide (report.classification = .mandatory ∧
+      report.outcome = none ∧ report.recurrence = some (.additive (.damage ⟨1⟩ 1))))
+  let p : Proposal := ⟨.p1, dollSegment, 2⟩
+  let proposal := [("proposal", toJson p)]
+  let decline := fun actor confirm => proposal ++
+    [("response", toJson (Response.declineIntervention actor confirm))]
+  let (denied, _) ← wire "shortcut" ready budget (decline .p2 false)
+  let (self, _) ← wire "shortcut" ready budget (decline .p1 true)
+  expect "A one-sided declaration cannot end the game" (denied == 1 && self == 1)
+  let (accepted, finite) ← wire "shortcut" ready budget
+    (proposal ++ [("response", toJson (Response.accept .p2))])
+  let finiteStatus ← decode (finite.getObjValAs? String "status")
+  let later ← decode (finite.getObjValAs? State "state")
+  expect "Agreeing to a finite number of passes does not decline all later intervention"
+    (accepted == 0 && finiteStatus == "taken" && later.marked ⟨1⟩ == 3)
+  let (confirmed, draw) ← wire "shortcut" ready budget (decline .p2 true)
+  let drawStatus ← decode (draw.getObjValAs? String "status")
+  let outcome ← decode (draw.getObjValAs? Mtg.Play.Outcome "outcome")
+  expect "Both players may expressly decline, yielding the mandatory draw without using Seal"
+    (confirmed == 0 && drawStatus == "gameOver" && decide (outcome = .draw))
+  let shortened := proposal ++ [("response", toJson (Response.shorten .p2 0 1))]
+  let (shortenedExit, pending) ← wire "shortcut" ready budget shortened
+  let shortStatus ← decode (pending.getObjValAs? String "status")
+  let decision ← decode (pending.getObjValAs? Decision "decision")
+  expect "P2 may shorten at their first pass without declaring the action yet"
+    (shortenedExit == 0 && shortStatus == "interventionRequired" &&
+      decide (decision = ⟨.p2, .pass .p2⟩))
+  let (intervenedExit, intervened) ← wire "intervene" ready budget
+    (shortened ++ [("action", toJson (Action.activate .p2 ⟨3⟩ 0 (some ⟨2⟩) .empty))])
+  let interrupted ← decode (intervened.getObjValAs? State "state")
+  let result ← must (replayState interrupted 100 [.pass .p2, .pass .p1, .pass .p1, .pass .p2])
+  expect "Seal destroys Pariah; the last Doll trigger resolves, play continues at 19–20"
+    (intervenedExit == 0 && decide (result.game.life = ⟨19, 20⟩ ∧
+      result.stack = [] ∧ result.cursor = .priority .p1 false) &&
+      (result.permanent ⟨1⟩).isSome && (result.permanent ⟨2⟩).isNone)
 
 def runLoopTests : IO Unit := do
   testMonolith
@@ -185,6 +228,7 @@ def runLoopTests : IO Unit := do
   testFiniteAndUnsupported
   testIntervention
   testWire
+  testMandatoryIntervention
   IO.println "Passed M4 exact/additive, forced/bounded/suspended, intervention and actual v5 CLI regressions."
 
 end Mtg.Tests.M4

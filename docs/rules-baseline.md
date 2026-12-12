@@ -80,7 +80,7 @@ state trust and official card references.
 | --- | --- | --- |
 | 733.1b, 733.2a | `Mtg/Loop/Replay.lean`, `Certificate.lean`, `Growth.lean` | Nonempty fixed priority-to-priority segments replay on v4; compare the full state or prove a uniform resource shift before accelerating. |
 | 733.2b–c | `Mtg/Loop/Shortcut.lean` | Other player explicitly agrees or names their earlier priority point; a shortened endpoint requires a different legal action. |
-| 104.4b, 733.4–5 | `Mtg/Loop/Shortcut.lean` | A certified mandatory trigger chain with no unresolved choice may yield a draw; never from exhaustion or a candidate. No player is made to activate an uninvolved object. |
+| 104.4b, 733.4–5 | `Mtg/Loop/Shortcut.lean` | A certified mandatory trigger chain draws only without potential intervention or after both players explicitly decline. Legal shortening remains available; no player is made to activate an uninvolved object. Never draw from exhaustion or a candidate. |
 | 733.1c, 733.3, 733.6 | `Mtg/Loop/Shortcut.lean` | Tournament policy, arbitrary fragmented recurrence and conditional alternatives are not adjudicated; use a conservative result outside the checker. |
 
 `exact_repetition`, `growing_repetition`, `growing_from_start` and

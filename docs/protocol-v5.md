@@ -41,14 +41,14 @@ arithmetically rather than by invoking the evaluator that many times.
 
 The response has `status:"analysis"` and `analysis` with
 `classification`, `reason`, `recurrence`, `decisions`, `outcome`,
-`verifiedRounds`, and `rules`. The decisions name the actual holders
+`interventionPending`, `verifiedRounds`, and `rules`. The decisions name the actual holders
 and original actions, rather than inferring who can interrupt from
 turn parity.
 
 | Classification | What it establishes |
 | --- | --- |
 | `voluntary` | The fixed segment is repeatable; one player takes the voluntary actions. No draw. |
-| `mandatory` | A certified recurrence of mandatory abilities meets the supported rule check. `outcome` is `{"type":"draw"}` under CR 104.4b and 733.4. This is an adjudication result, not a synthetic v4 snapshot. |
+| `mandatory` | The mandatory abilities recur if the players continue to pass. If no potential intervention remains, `outcome` is `{"type":"draw"}` under CR 104.4b and 733.4. Otherwise `interventionPending:true` leaves `outcome:null` until the players respond. |
 | `bounded` | With `bounded:N`, all `N` positive repetitions were legally replayed; there is no unbounded certificate. It does not establish that `N` is maximal. |
 | `notShortcuttable` | A separate decision is pending, or the detected recurrence does not meet the modeled shortcut or mandatory conditions. |
 | `unknown` | The segment, its continuation, or the proof footprint did not justify a certificate. No outcome. |
@@ -96,8 +96,25 @@ action or wrong actor, and runs the alternative under v4 semantics.
 If it suspends during the new action, the returned v4 state can resume
 with v4 `advance`.
 
+The same shortening procedure is available for a certified mandatory
+chain when a player elects to intervene. For example, if the opponent
+has Seal of Cleansing, they can shorten at their pass and destroy Pariah
+instead. If both players expressly decline intervention in the ongoing
+chain, submit `operation:"shortcut"` with:
+
+```json
+{"declineIntervention": {"actor": "p2", "proposerDeclines": true}}
+```
+
+`actor` is the nonproposing player and `proposerDeclines:true` records the
+proposer's separate explicit decision. This response only applies to a
+certified mandatory chain. It returns `status:"gameOver"` and a draw
+outcome, not a synthetic v4 snapshot. `accept` only agrees to the
+proposal's **finite** rounds; it is not a declaration of no intervention
+in later rounds. Silence or a missing response is never a decline.
+
 The host must authenticate which player supplied the response and enforce
-the intervening choice before exposing further actions. A CLI is
+both declarations or the intervening choice before exposing further actions. A CLI is
 stateless and cannot enforce this if a caller independently submits a
 v4 snapshot. Unknown, suspended and rejected proposals do not advance
 the state. Structural request errors exit 1; analysis results and
@@ -129,10 +146,14 @@ multiple changing damage marks, or arbitrary continuous effects.
 
 For the supported mandatory case the checked recurrence consists of
 passes and mandatory trigger resolutions, with no choice or supported
-board-change event inside it, and no available activation on involved
+board-change event inside it, and no possible activation on involved
 objects. Nonparticipating actions cannot be forced to end the loop
-(CR 733.5). Stuffy Doll/Pariah satisfies this check without erasing the
-Doll's growing damage marks. Arbitrary optional or adaptive scripts,
+(CR 733.5), but the engine waits when any other battlefield ability
+could offer an action. This scan is conservative: it deliberately may
+wait even if available mana or target legality would prevent an
+activation, rather than silently ruling out later options. Stuffy
+Doll/Pariah satisfies the recurrence check without erasing the Doll's
+growing damage marks. Arbitrary optional or adaptive scripts,
 fragmented loops with multiple voluntary actors (CR 733.3), nested or
 multi-turn shortcuts, large multiplayer games, tournament policy and
 other mechanics beyond v4 are outside this checker; it does not claim

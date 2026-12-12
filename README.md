@@ -120,7 +120,8 @@ the v4 engine. It can certify that Basalt Monolith returns to the same
 state, or adds three colorless mana per round with Mana Reflection.
 The other player can shorten a voluntary shortcut at their priority
 point and make a different choice. Only a confirmed mandatory chain,
-such as the supported Stuffy Doll/Pariah scenario, yields a loop draw.
+such as the supported Stuffy Doll/Pariah scenario, yields a loop draw,
+and only when neither player can intervene or both explicitly decline.
 
 ## Architecture
 
