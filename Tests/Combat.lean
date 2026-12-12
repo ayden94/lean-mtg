@@ -1,0 +1,250 @@
+import Mtg.Protocol.MechanicsRequest
+
+namespace Mtg.Tests.M5
+open Mtg.Mechanics
+open Lean
+
+private def expect (name : String) (holds : Bool) : IO Unit :=
+  unless holds do throw (IO.userError name)
+
+private def unwrap {α : Type} (result : Except CombatError α) : IO α :=
+  match result with
+  | .ok value => pure value
+  | .error reason => throw (IO.userError (reprStr reason))
+
+private def accepts (result : Except CombatError Unit) : Bool :=
+  match result with | .ok () => true | .error _ => false
+
+private def run (scenario : Scenario) (actions : List ScenarioAction) : IO Scenario :=
+  actions.foldlM (fun current action =>
+    match current.act action with
+    | .ok (changed, _) => pure changed
+    | .error reason => throw (IO.userError (reprStr reason))) scenario
+
+private def replayWire (players : List CombatPlayer) (active : Seat) (field : Battlefield)
+    (nextObjectId : Nat) (actions : List ScenarioAction) (hands : List CombatSpell := [])
+    (mana : List SeatPool := []) (faces : List FacedPermanent := []) : IO (UInt32 × Json) := do
+  let request := Json.mkObj [("version", toJson (6 : Nat)), ("operation", toJson "replayCombat"),
+    ("players", toJson players), ("active", toJson active), ("field", toJson field),
+    ("nextObjectId", toJson nextObjectId), ("actions", toJson actions),
+    ("hands", toJson hands), ("mana", toJson mana), ("faces", toJson faces)]
+  let output ← IO.Process.output { cmd := ".lake/build/bin/mtg" } (some request.compress)
+  match Json.parse output.stdout with
+  | .ok response => return (output.exitCode, response)
+  | .error error => throw (IO.userError s!"Invalid v6 response: {error}")
+
+def runCombatTests : IO Unit := do
+  let active : Seat := ⟨1⟩
+  let defender : Seat := ⟨2⟩
+  let spectator : Seat := ⟨3⟩
+  let attacker : Combatant := {
+    object := ⟨1⟩, controller := active, power := 5, toughness := 3,
+    summoningSick := true, keywords := [.haste, .vigilance, .flying, .menace, .trample, .doubleStrike] }
+  let guard : Combatant := {
+    object := ⟨2⟩, controller := defender, power := 2, toughness := 2, keywords := [.reach] }
+  let wing : Combatant := {
+    object := ⟨3⟩, controller := defender, power := 2, toughness := 3, keywords := [.flying] }
+  let board := [attacker, guard, wing]
+  let (attacks, taps) ← unwrap (declareAttackers board active [defender, spectator]
+    [⟨attacker.object, defender⟩])
+  expect "Attack declaration: haste and vigilance -> sick creature attacks without tapping" taps.isEmpty
+  expect "Block declaration: lone reach blocker against menace -> rejected"
+    (match declareBlockers board defender attacks [⟨guard.object, attacker.object⟩] with
+     | .error .invalidBlockers => true | _ => false)
+  let blocked ← unwrap (declareBlockers board defender attacks
+    [⟨guard.object, attacker.object⟩, ⟨wing.object, attacker.object⟩])
+  let noOverflow : List CombatDamage :=
+    [⟨attacker.object, .creature guard.object, 2⟩, ⟨attacker.object, .creature wing.object, 3⟩]
+  let premature : List CombatDamage :=
+    [⟨attacker.object, .creature guard.object, 2⟩, ⟨attacker.object, .creature wing.object, 2⟩,
+     ⟨attacker.object, .player defender, 1⟩]
+  let first := firstStrikeParticipants board blocked
+  expect "First strike: double striker vs two regular blockers -> only the attacker assigns"
+    (decide (first = [attacker.object]) && accepts (checkCombatDamage board blocked .first noOverflow))
+  expect "Trample: overflow before every blocker is assigned lethal -> rejected"
+    (match checkCombatDamage board blocked .first premature with
+     | .error .invalidDamage => true | _ => false)
+
+  let after := removeFromCombat (removeFromCombat blocked guard.object) wing.object
+  let withoutTrample := { attacker with keywords := [.doubleStrike] }
+  expect "Second strike: all blockers left -> blocked non-trampler assigns nothing"
+    (accepts (checkCombatDamage [withoutTrample] after (.second first) []))
+  expect "Second strike: all blockers left -> double striker with trample assigns all to defender"
+    (accepts (checkCombatDamage [attacker] after (.second first)
+      [⟨attacker.object, .player defender, 5⟩]))
+
+  let combat : Combat := { active, opponents := [spectator, defender] }
+  let (declared, _) ← unwrap (combat.advance board (.attack active [⟨attacker.object, defender⟩]))
+  let (blocking, _) ← unwrap (declared.advance board .endPriority)
+  let (blocked, _) ← unwrap (blocking.advance board (.block defender
+    [⟨guard.object, attacker.object⟩, ⟨wing.object, attacker.object⟩]))
+  let (firstDamage, _) ← unwrap (blocked.advance board .endPriority)
+  let (afterDamage, damageEvents) ← unwrap (firstDamage.advance board (.assign noOverflow))
+  expect "Combat order: first-strike assignments -> one simultaneous damage event before priority"
+    (decide (damageEvents = [.dealDamage noOverflow] ∧
+      afterDamage.cursor = .afterDamage (some (.second [attacker.object]))))
+  let (secondDamage, _) ← unwrap (((afterDamage.remove guard.object).remove wing.object).advance
+    [attacker] .endPriority)
+  let overflow : List CombatDamage := [⟨attacker.object, .player defender, 5⟩]
+  let (afterSecond, secondEvents) ← unwrap (secondDamage.advance [attacker] (.assign overflow))
+  expect "Combat order: after the second strike -> no third damage step"
+    (decide (secondEvents = [.dealDamage overflow] ∧ afterSecond.cursor = .afterDamage none))
+
+  let printed := [attacker, guard].map fun creature =>
+    { object := creature.object, controller := creature.controller,
+      characteristics := {
+        name := "Fixture", cardTypes := ["Creature"], power := some 2, toughness := some 2 } :
+      Evaluated }
+  let battle : Battle := {
+    seats := [⟨active, 20⟩, ⟨defender, 20⟩],
+    field := { printed, effects := [
+      { id := 1, timestamp := 1, selector := .object attacker.object,
+        changes := [.adjustStats 1 0] }] },
+    combat := {
+      active, opponents := [defender],
+      engagements := [⟨⟨attacker.object, defender⟩, [guard.object], true, true⟩],
+      cursor := .damage .single } }
+  let assigned : List CombatDamage :=
+    [⟨attacker.object, .creature guard.object, 3⟩, ⟨guard.object, .creature attacker.object, 2⟩]
+  let (settled, traces) ← unwrap (battle.advanceCombat (.assign assigned))
+  expect "Battle: layered power and simultaneous lethal -> both creatures die in one SBA batch"
+    (settled.field.printed.isEmpty &&
+      decide (traces = [.combat (.dealDamage assigned), .died [attacker.object, guard.object]]))
+
+  let [first, second] := printed | throw (IO.userError "Expected two printed combatants")
+  let watcher := { first with text := [.whenSubtypeDies "Cleric" true
+    { subtype := "Zombie", colors := [.black], power := 2, toughness := 2 }] }
+  let dying := { second with
+    controller := active, characteristics := { second.characteristics with
+      subtypes := ["Aetherborn"] } }
+  let machine : Battle := {
+    battle with
+    nextObjectId := 3,
+    field := { printed := [watcher, dying], effects := [
+      { id := 1, timestamp := 1, selector := .object watcher.object,
+        changes := [.replaceSubtype "Cleric" "Aetherborn", .replaceSubtype "Zombie" "Sliver"] }] } }
+  let .ok (afterDeath, _) := machine.installEffect {
+    id := 2, timestamp := 2, selector := .object dying.object, changes := [.adjustStats (-2) (-2)] }
+    | throw (IO.userError "Selected tape creature did not reach its state-based check")
+  let .ok (written, _) := afterDeath.resolveSingleTrigger
+    | throw (IO.userError "Expected one executable trigger for the rewritten creature type")
+  expect "Typed text: rewritten death trigger -> creates the rewritten replacement symbol"
+    (decide (written.field.printed[1]?.map (·.characteristics.subtypes) = some ["Sliver"] ∧
+      written.field.printed[1]?.map (·.object) = some ⟨3⟩))
+
+  let players : List CombatPlayer := [⟨active, 20⟩, ⟨defender, 20⟩, ⟨spectator, 20⟩]
+  let field : Battlefield := { printed := [first] }
+  let .ok table := Scenario.start players active field 2
+    | throw (IO.userError "valid three-player battlefield rejected")
+  let script : List ScenarioAction := [
+    .declareAttackers active [⟨attacker.object, defender⟩], .pass active, .concede defender,
+    .pass spectator, .pass active, .pass spectator]
+  let final ← run table script
+  expect "Three-player combat: defending player concedes at priority -> no damage to a departed defender"
+    (decide (final.cursor = .done ∧ final.battle.seats = [⟨active, 20⟩, ⟨spectator, 20⟩]))
+  let (exit, response) ← replayWire players active field 2 script
+  expect "CLI v6: replayed three-player combat -> complete checked state"
+    (exit == 0 && (match response.getObjVal? "state" with
+      | .ok state => state == toJson final | _ => false))
+  let (invalidExit, invalid) ← replayWire players active field 2 [.pass active]
+  expect "CLI v6: priority pass before an attack declaration -> rejected"
+    (invalidExit == 1 && (match invalid.getObjValAs? String "code" with
+      | .ok code => code == "illegal_action" | _ => false))
+
+  let duelPlayers : List CombatPlayer := [⟨active, 20⟩, ⟨defender, 20⟩]
+  let duelField : Battlefield := { printed }
+  let untilDamage : List ScenarioAction := [
+    .declareAttackers active [⟨attacker.object, defender⟩], .pass active, .pass defender,
+    .declareBlockers defender [⟨guard.object, attacker.object⟩], .pass active, .pass defender]
+  let (duelExit, duelResult) ← replayWire duelPlayers active duelField 3 (untilDamage ++ [
+    .assignDamage active [⟨attacker.object, .creature guard.object, 2⟩],
+    .assignDamage defender [⟨guard.object, .creature attacker.object, 2⟩]])
+  let noCreatures : Except String (List Evaluated) := do
+    let state ← duelResult.getObjVal? "state"
+    let battle ← state.getObjVal? "battle"
+    let field ← battle.getObjVal? "field"
+    field.getObjValAs? _ "printed"
+  expect "CLI v6: defending player assigns last -> both lethal hits commit together"
+    (duelExit == 0 && (match noCreatures with | .ok [] => true | _ => false))
+
+  let combatSpell : CombatSpell := {
+    object := ⟨3⟩, owner := active, effect := .changeStats (.adjustStats 1 1),
+    costs := {
+      normal := some ⟨3, { blue := 1 }⟩,
+      alternatives := [⟨1, ⟨0, {}⟩⟩], requiredAdditional := [⟨0, { green := 1 }⟩] } }
+  let announce := ScenarioAction.declareAttackers active [⟨attacker.object, defender⟩]
+  let cast := ScenarioAction.cast active combatSpell.object attacker.object ⟨some 1, []⟩
+    { green := 1 }
+  let (castExit, castResult) ← replayWire duelPlayers active duelField 4
+    [announce, cast, .pass active, .pass defender] [combatSpell] [⟨active, { green := 1 }⟩]
+  let castTrace ← match castResult.getObjValAs? (List Json) "events" with
+    | .ok events => pure (events.filterMap fun entry => (entry.getObjVal? "event").toOption)
+    | .error error => throw (IO.userError error)
+  expect "CLI v6: alternate cast with required additional green -> moves through fresh identities and resolves"
+    (castExit == 0 && castTrace.contains (toJson (BattleTrace.spellCast ⟨3⟩ ⟨4⟩)) &&
+      castTrace.contains (toJson (BattleTrace.spellResolved ⟨4⟩ ⟨5⟩ true)))
+
+  let secretFace : Face := {
+    characteristics := { first.characteristics with name := "Hidden creature", power := some 4 } }
+  let concealed : FacedPermanent := {
+    printed := ⟨⟨3⟩, active, ⟨secretFace, .single⟩, .battlefield, .down Face.unnamedCreature⟩,
+    turnUpCost := some ⟨0, { green := 1 }⟩ }
+  let names (response : Json) : Except String (List String) := do
+    let state ← response.getObjVal? "state"
+    let battle ← state.getObjVal? "battle"
+    let field ← battle.getObjVal? "field"
+    let objects ← field.getObjValAs? (List Evaluated) "printed"
+    return objects.map (·.characteristics.name)
+  let (hideExit, hidden) ← replayWire duelPlayers active duelField 4 [announce] [] [] [concealed]
+  expect "CLI v6: public replay prefix -> hide the underlying face definition"
+    (hideExit == 0 && (match names hidden, hidden.getObjVal? "state" with
+      | .ok visibleNames, .ok state =>
+        visibleNames.contains "" && !visibleNames.contains "Hidden creature" &&
+          (match state.getObjVal? "faces" with | .error _ => true | _ => false)
+      | _, _ => false))
+  let (revealExit, revealed) ← replayWire duelPlayers active duelField 4
+    [announce, .turnFaceUp active ⟨3⟩ { green := 1 }] [] [⟨active, { green := 1 }⟩] [concealed]
+  expect "CLI v6: paid special action -> show the front face without using the stack"
+    (revealExit == 0 && (match names revealed, revealed.getObjValAs? (List Json) "events" with
+      | .ok visibleNames, .ok events => visibleNames.contains "Hidden creature" && events.any (fun entry =>
+        (entry.getObjVal? "event").toOption == some (toJson (BattleTrace.turnedUp ⟨3⟩)))
+      | _, _ => false))
+
+  let transforming : FacedPermanent := {
+    printed := ⟨⟨3⟩, active, ⟨secretFace, .transforming { characteristics :=
+      { secretFace.characteristics with name := "Transformed creature" } }⟩, .battlefield, .front⟩ }
+  let transformSpell : CombatSpell := {
+    object := ⟨4⟩, owner := active, effect := .transform, costs := { normal := some ⟨0, {}⟩ } }
+  let (transformExit, transformed) ← replayWire duelPlayers active duelField 5
+    [announce, .cast active ⟨4⟩ ⟨3⟩ {} {}, .pass active, .pass defender]
+    [transformSpell] [] [transforming]
+  expect "CLI v6: transforming instant -> updates face, preserving battlefield object identity"
+    (transformExit == 0 && (match names transformed,
+        transformed.getObjValAs? (List Json) "events" with
+      | .ok visibleNames, .ok events => visibleNames.contains "Transformed creature" &&
+        events.any (fun entry =>
+          (entry.getObjVal? "event").toOption == some (toJson (BattleTrace.transformed ⟨3⟩)))
+      | _, _ => false))
+
+  let elf := { second with characteristics := { second.characteristics with subtypes := ["Elf"] } }
+  let triggerSource (id : Nat) (controller : Seat) (symbol : String) : Evaluated :=
+    { object := ⟨id⟩, controller, characteristics := { name := symbol, cardTypes := ["Artifact"] },
+      text := [.whenSubtypeDies "Elf" false
+        { subtype := symbol, colors := [], power := 2, toughness := 2 }] }
+  let triggeredField : Battlefield := { printed := [first, elf, triggerSource 3 active "A",
+    triggerSource 4 active "B", triggerSource 5 defender "C"] }
+  let .ok triggered := Scenario.start duelPlayers active triggeredField 6
+    | throw (IO.userError "Trigger fixture was rejected")
+  let pending ← run triggered (untilDamage ++ [
+    .assignDamage active [⟨attacker.object, .creature guard.object, 2⟩],
+    .assignDamage defender [⟨guard.object, .creature attacker.object, 2⟩]])
+  expect "Combat death triggers: multiple active-player triggers -> explicit ordering choice"
+    (decide (pending.cursor = .orderTriggers active active))
+  let ordered ← run pending [.orderTriggers active [1, 0]]
+  let sourceId (frame : ScenarioFrame) : Option ObjectId :=
+    match frame with | .trigger trigger => some trigger.source | _ => none
+  expect "APNAP: nonactive player's trigger on top, then active player's explicit order"
+    (decide (ordered.stack.filterMap sourceId = [⟨5⟩, ⟨3⟩, ⟨4⟩]))
+  IO.println "Passed M5 combat declaration and staged damage assignment regressions."
+
+end Mtg.Tests.M5
