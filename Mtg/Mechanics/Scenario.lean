@@ -145,13 +145,26 @@ private def Scenario.doneIfTerminal (scenario : Scenario) : Scenario :=
   | none => scenario
   | some outcome => { scenario with cursor := .gameOver outcome }
 
-private def Scenario.withBattle (scenario : Scenario) (battle : Battle) : Scenario :=
-  let initial := { scenario with
+private def Scenario.updateBattle (scenario : Scenario) (battle : Battle) : Scenario :=
+  { scenario with
     battle
     faces := scenario.faces.filter fun face => battle.field.printed.any (·.object == face.printed.id) }
+
+private def Scenario.settleDepartures (scenario : Scenario) : Scenario × List BattleTrace :=
+  let updated := scenario.doneIfTerminal
+  match updated.cursor with
+  | .gameOver _ => (updated, [])
+  | _ =>
+    let (battle, events) := updated.battle.settle
+    (updated.updateBattle battle, events)
+
+private def Scenario.withBattle (scenario : Scenario) (battle : Battle) :
+    Scenario × List BattleTrace :=
+  let initial := scenario.updateBattle battle
   let lost := battle.seats.filterMap fun player =>
     if player.life ≤ 0 then some player.seat else none
-  (lost.foldl Scenario.removeSeat initial).doneIfTerminal
+  if lost.isEmpty then (initial, [])
+  else (lost.foldl Scenario.removeSeat initial).settleDepartures
 
 private def Scenario.enqueue (scenario : Scenario) (actor : Seat) (topFirst : List TokenTrigger) :
     Scenario :=
@@ -189,13 +202,13 @@ private def Scenario.endPriority (scenario : Scenario) :
     return ({ scenario with cursor := .done }, [])
   let (battle, traces) ←
     (scenario.battle.advanceCombat .endPriority).mapError ScenarioError.combat
-  let next := scenario.withBattle battle
+  let (next, departures) := scenario.withBattle battle
   let next := { next with mana := [] }
   let next := match battle.combat.cursor with
     | .endCombat => next.beginPriority
     | .damage _ => { next with cursor := .assignDamage next.turnOrder [] }
     | _ => { next with cursor := .declaration }
-  return (next, traces)
+  return (next, traces ++ departures)
 
 private def Scenario.legalSpellTarget (scenario : Scenario) (effect : CombatSpellEffect)
     (target : ObjectId) : Bool :=
@@ -212,7 +225,8 @@ private def Scenario.applyFacing (scenario : Scenario) (face : FacedObject) :
     if entry.printed.id == face.id then
       { entry with printed := { face with controller := entry.printed.controller } }
     else entry
-  return (({ scenario with faces } : Scenario).withBattle battle, events)
+  let (next, departures) := ({ scenario with faces } : Scenario).withBattle battle
+  return (next, events ++ departures)
 
 private def Scenario.resolveTop (scenario : Scenario) :
     Except ScenarioError (Scenario × List BattleTrace) := do
@@ -222,7 +236,8 @@ private def Scenario.resolveTop (scenario : Scenario) :
   | .trigger trigger =>
     let battle := { scenario.battle with waiting := [trigger] }
     let (battle, traces) ← battle.resolveSingleTrigger.mapError ScenarioError.battle
-    return ((popped.withBattle battle).beginPriority, traces)
+    let (next, departures) := popped.withBattle battle
+    return (next.beginPriority, traces ++ departures)
   | .spell owner card target spellEffect =>
     let newId : ObjectId := ⟨popped.battle.nextObjectId⟩
     let finished := { popped with
@@ -246,8 +261,9 @@ private def Scenario.resolveTop (scenario : Scenario) :
         selector := .object target
         changes := [change] }
       let (battle, traces) ← (finished.battle.installEffect effect).mapError ScenarioError.battle
-      let next := ({ finished with nextEffectId := scenario.nextEffectId + 1 } : Scenario).withBattle battle
-      return (next.beginPriority, .spellResolved card newId true :: traces)
+      let (next, departures) :=
+        ({ finished with nextEffectId := scenario.nextEffectId + 1 } : Scenario).withBattle battle
+      return (next.beginPriority, [.spellResolved card newId true] ++ traces ++ departures)
 
 private def Scenario.cast (scenario : Scenario) (current : Priority) (actor : Seat)
     (card target : ObjectId) (selection : CostSelection) (payment : ManaPool) :
@@ -293,11 +309,11 @@ private def Scenario.applyPriority (scenario : Scenario) (result : PriorityResul
 private def Scenario.declare (scenario : Scenario) (action : CombatAction) :
     Except ScenarioError (Scenario × List BattleTrace) := do
   let (battle, traces) ← (scenario.battle.advanceCombat action).mapError ScenarioError.combat
-  let next := scenario.withBattle battle
+  let (next, departures) := scenario.withBattle battle
   let next := match next.battle.combat.cursor with
     | .afterAttackers | .afterBlockers | .afterDamage _ => next.beginPriority
     | _ => next
-  return (next, traces)
+  return (next, traces ++ departures)
 
 def Scenario.act (scenario : Scenario) (action : ScenarioAction) :
     Except ScenarioError (Scenario × List BattleTrace) := do
@@ -305,13 +321,19 @@ def Scenario.act (scenario : Scenario) (action : ScenarioAction) :
   | .done, _ | .gameOver _, _ => throw .wrongCursor
   | cursor, .concede actor =>
     unless scenario.seating.isPresent actor do throw .wrongPlayer
-    let next := (scenario.removeSeat actor).doneIfTerminal
+    let (next, departures) := (scenario.removeSeat actor).settleDepartures
     let (next, traces) ← match next.cursor with
       | .gameOver _ => pure (next, [])
       | _ =>
         match cursor with
         | .priority current =>
-          next.applyPriority (current.onDeparture next.seating next.stack.isEmpty)
+          let decision := current.onDeparture next.seating next.stack.isEmpty
+          if next.battle.waiting.isEmpty then next.applyPriority decision
+          else
+            let holder := match decision with
+              | .handOff priority => some priority.holder
+              | _ => none
+            pure (next.beginPriority holder, [])
         | .orderTriggers orderingActor holder =>
           pure (if actor = orderingActor then next.beginPriority (some holder) else next, [])
         | .assignDamage .. =>
@@ -328,7 +350,7 @@ def Scenario.act (scenario : Scenario) (action : ScenarioAction) :
               else next
             | _ => next, [])
         | _ => pure (next, [])
-    return (next, .lost [actor] :: traces)
+    return (next, [.lost [actor]] ++ departures ++ traces)
   | .priority current, .pass actor =>
     let some result := current.pass scenario.seating actor scenario.stack.isEmpty
       | throw .wrongPlayer

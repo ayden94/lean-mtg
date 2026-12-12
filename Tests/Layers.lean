@@ -25,12 +25,18 @@ def runLayerTests : IO Unit := do
   expect "Copiable values: type and stat changes in later layers -> leave copiable values intact"
     (decide (resolved.copiable = board))
 
-  let landToArtifact := rule 1 1 (.hasType "Land") [.addType "Artifact"]
-  let artifactToLand := rule 2 2 (.hasType "Artifact") [.addType "Land"]
-  let cycle := evaluateLayers board [artifactToLand, landToArtifact]
-  expect "Layer dependencies: mutual dependency -> timestamp order survives reversed input order"
-    (decide (cycle.evaluated.map (·.characteristics.cardTypes) =
-      [["Artifact", "Land"], ["Land", "Artifact"]]))
+  let white := { permanent 3 "Creature" with characteristics := {
+    (permanent 3 "Creature").characteristics with colors := [.white] } }
+  let blue := { permanent 4 "Creature" with characteristics := {
+    (permanent 4 "Creature").characteristics with colors := [.blue] } }
+  let toBlue := rule 1 1 (.hasColor .white) [.setColors [.blue]]
+  let toWhite := rule 2 2 (.hasColor .blue) [.setColors [.white]]
+  let cycle := evaluateLayers [white, blue] [toWhite, toBlue]
+  let reversed := evaluateLayers [white, blue]
+    [{ toWhite with timestamp := 1 }, { toBlue with timestamp := 2 }]
+  expect "Layer dependencies: mutual color dependency -> timestamps determine the actual final color"
+    (decide (cycle.evaluated.map (·.characteristics.colors) = [[.white], [.white]] ∧
+      reversed.evaluated.map (·.characteristics.colors) = [[.blue], [.blue]]))
 
   let grow := rule 3 3 (.object ⟨2⟩) [.setStats 5 5]
   let shrink := rule 4 1 (.object ⟨2⟩) [.adjustStats (-2) (-1)]

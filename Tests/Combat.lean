@@ -151,6 +151,38 @@ def runCombatTests : IO Unit := do
     (invalidExit == 1 && (match invalid.getObjValAs? String "code" with
       | .ok code => code == "illegal_action" | _ => false))
 
+  let fragile := { first with characteristics := {
+    first.characteristics with power := some 0, toughness := some 0 } }
+  let anthem : Evaluated := {
+    object := ⟨2⟩, controller := spectator, characteristics := { name := "Anthem", cardTypes := ["Artifact"] } }
+  let anthemField : Battlefield := {
+    printed := [fragile, anthem],
+    effects := [{
+      id := 1, timestamp := 1, source := some anthem.object,
+      selector := .object fragile.object, changes := [.adjustStats 1 1] }] }
+  let departureScript : List ScenarioAction :=
+    [.declareAttackers active [⟨fragile.object, defender⟩], .pass active, .concede spectator]
+  let (departureExit, departure) ← replayWire players active anthemField 3 departureScript
+  let departureState : Except String Json := do
+    let state ← departure.getObjVal? "state"
+    let battle ← state.getObjVal? "battle"
+    let field ← battle.getObjVal? "field"
+    field.getObjVal? "printed"
+  expect "CLI v6: source leaves on concession -> zero-toughness SBA before priority"
+    (departureExit == 0 && (match departureState, departure.getObjValAs? (List Json) "events" with
+      | .ok field, .ok events =>
+        field == toJson ([] : List Evaluated) && events.any (fun entry =>
+          (entry.getObjVal? "event").toOption == some (toJson (BattleTrace.died [fragile.object])))
+      | _, _ => false))
+  let rescue : CombatSpell := {
+    object := ⟨3⟩, owner := defender, costs := { normal := some ⟨0, {}⟩ },
+    effect := .changeStats (.adjustStats 0 1) }
+  let (rescueExit, denied) ← replayWire players active anthemField 4
+    (departureScript ++ [.cast defender rescue.object fragile.object {} {}]) [rescue]
+  expect "CLI v6: post-departure priority cannot save a creature already lost to SBA"
+    (rescueExit == 1 && (match denied.getObjValAs? String "message" with
+      | .ok message => message == reprStr ScenarioError.invalidSpell | _ => false))
+
   let duelPlayers : List CombatPlayer := [⟨active, 20⟩, ⟨defender, 20⟩]
   let duelField : Battlefield := { printed }
   let untilDamage : List ScenarioAction := [
@@ -166,6 +198,29 @@ def runCombatTests : IO Unit := do
     field.getObjValAs? _ "printed"
   expect "CLI v6: defending player assigns last -> both lethal hits commit together"
     (duelExit == 0 && (match noCreatures with | .ok [] => true | _ => false))
+
+  let inactive : Evaluated := {
+    second with characteristics := { name := "Animated artifact", cardTypes := ["Artifact"] } }
+  let animator := { second with object := ⟨3⟩ }
+  let animationField : Battlefield := {
+    printed := [first, inactive, animator],
+    effects := [{
+      id := 1, timestamp := 1, source := some animator.object,
+      selector := .object inactive.object, changes := [.addType "Creature", .setStats 2 2] }] }
+  let shrinkSpell : CombatSpell := {
+    object := ⟨4⟩, owner := active, costs := { normal := some ⟨0, {}⟩ },
+    effect := .changeStats (.adjustStats 0 (-2)) }
+  let losesAnimation := untilDamage.take 4 ++ [
+    .cast active shrinkSpell.object animator.object {} {},
+    .pass active, .pass defender, .pass active, .pass defender]
+  let (emptyExit, _) ← replayWire duelPlayers active animationField 5
+    (losesAnimation ++ [.assignDamage active [], .assignDamage defender []]) [shrinkSpell]
+  let (obsoleteExit, obsolete) ← replayWire duelPlayers active animationField 5
+    (losesAnimation ++ [.assignDamage active [⟨attacker.object, .creature inactive.object, 2⟩]])
+    [shrinkSpell]
+  expect "CLI v6: blocker stops being a creature -> no legal recipient, but attacker stays blocked"
+    (emptyExit == 0 && obsoleteExit == 1 && (match obsolete.getObjValAs? String "code" with
+      | .ok code => code == "illegal_action" | _ => false))
 
   let combatSpell : CombatSpell := {
     object := ⟨3⟩, owner := active, effect := .changeStats (.adjustStats 1 1),

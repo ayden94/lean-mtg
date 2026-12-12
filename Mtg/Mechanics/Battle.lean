@@ -93,32 +93,38 @@ private def Battle.deal (sources : List Combatant) (battle : Battle) (hit : Comb
   | some creature => damaged.changeLife creature.controller amount
   | none => damaged
 
-private def Battle.removePermanents (battle : Battle) (ids : List ObjectId) : Battle :=
-  { battle with
-    field := { battle.field with
-      printed := battle.field.printed.filter fun object => decide (object.object ∉ ids)
-      faceDown := battle.field.faceDown.filter fun object => decide (object ∉ ids)
-      status := battle.field.status.filter fun entry => decide (entry.object ∉ ids) }
-    combat := ids.foldl Combat.remove battle.combat }
+private def Battle.updateField (battle : Battle) (field : Battlefield) : Battle :=
+  if battle.combat.engagements.isEmpty then { battle with field } else
+    let before := battle.field.combatants
+    let after := field.combatants
+    let participants := battle.combat.engagements.flatMap fun e => e.attack.attacker :: e.blockers
+    let removed := participants.filter fun id =>
+      let controller (board : List Combatant) :=
+        (board.find? (·.object == id)).map Combatant.controller
+      let current := controller after
+      current.isNone || current != controller before
+    { battle with field, combat := removed.foldl Combat.remove battle.combat }
+
+private def Battlefield.remove (field : Battlefield) (ids : List ObjectId) : Battlefield :=
+  { field with
+    printed := field.printed.filter fun object => decide (object.object ∉ ids)
+    faceDown := field.faceDown.filter fun object => decide (object ∉ ids)
+    status := field.status.filter fun entry => decide (entry.object ∉ ids) }
 
 -- In this battlefield model printed.controller is the original owner and
 -- controller; control changes are represented only by continuous effects.
 def Battle.departure (battle : Battle) (seat : Seat) : Battle :=
   let owned := battle.field.printed.filterMap fun object =>
     if object.controller = seat then some object.object else none
-  let remaining := battle.removePermanents owned
-  let effects := remaining.field.effects.filter fun effect =>
+  let field := battle.field.remove owned
+  let effects := field.effects.filter fun effect =>
     !(effect.changes.any fun change => match change with
       | .setController recipient => recipient == seat
       | _ => false)
-  let field := { remaining.field with effects }
-  let moved := battle.field.combatants.filterMap fun before =>
-    if field.combatants.any (fun after => after.object == before.object &&
-        after.controller == before.controller) then none else some before.object
+  let remaining := battle.updateField { field with effects }
   { remaining with
     seats := remaining.seats.filter fun player => player.seat != seat
-    field
-    combat := moved.foldl Combat.remove (remaining.combat.departure seat)
+    combat := remaining.combat.departure seat
     waiting := remaining.waiting.filter fun trigger => trigger.controller != seat }
 
 private def Battlefield.deathTriggers (field : Battlefield) (died : List ObjectId) :
@@ -149,10 +155,13 @@ private def Battle.settleDamage (battle : Battle) : Nat → Battle × List Battl
       status := battle.field.status.map fun entry => { entry with dealtDeathtouch := false } } }
     if died.isEmpty then (checked, []) else
       let triggers := checked.field.deathTriggers died
-      let removed := checked.removePermanents died
+      let removed := checked.updateField (checked.field.remove died)
       let (settled, events) :=
         ({ removed with waiting := removed.waiting ++ triggers } : Battle).settleDamage fuel
       (settled, [.died died] ++ (if triggers.isEmpty then [] else [.queued triggers]) ++ events)
+
+def Battle.settle (battle : Battle) : Battle × List BattleTrace :=
+  battle.settleDamage (battle.field.printed.length + 1)
 
 inductive BattleError where
   | invalidEffect | invalidAllocation | unsupportedTriggerOrder
@@ -162,21 +171,17 @@ def Battle.installEffect (battle : Battle) (effect : ContinuousEffect) :
     Except BattleError (Battle × List BattleTrace) := do
   unless !effect.changes.isEmpty && !battle.field.effects.any (·.id == effect.id) do
     throw .invalidEffect
-  let changed := { battle with field := { battle.field with effects := battle.field.effects ++ [effect] } }
-  return changed.settleDamage (changed.field.printed.length + 1)
+  let changed := battle.updateField { battle.field with effects := battle.field.effects ++ [effect] }
+  return changed.settle
 
 def Battle.changeFacing (battle : Battle) (face : Evaluated) (concealed : Bool) :
     Battle × List BattleTrace :=
   let id := face.object
-  let before := battle.field.combatants.find? (·.object == id)
   let field := { battle.field with
     printed := battle.field.printed.map fun old =>
       if old.object == id then { face with controller := old.controller } else old
     faceDown := (if concealed then [id] else []) ++ battle.field.faceDown.filter (· != id) }
-  let after := field.combatants.find? (·.object == id)
-  let combat := if before.isSome && !after.isSome then battle.combat.remove id else battle.combat
-  let changed := { battle with field, combat }
-  changed.settleDamage (changed.field.printed.length + 1)
+  (battle.updateField field).settle
 
 -- This local operation represents resolution of a single ready trigger.
 -- Scenarios requiring player-controlled stack ordering must use an explicit ordering boundary.
@@ -195,8 +200,9 @@ def Battle.resolveSingleTrigger (battle : Battle) :
   let field :=
     { battle.field with printed := battle.field.printed ++ [entry] }.updateStatus id
       fun status => { status with tapped := token.tapped, summoningSick := true }
-  let changed := { battle with field, nextObjectId := battle.nextObjectId + 1, waiting := [] }
-  let (settled, events) := changed.settleDamage (changed.field.printed.length + 1)
+  let changed := { battle.updateField field with
+    nextObjectId := battle.nextObjectId + 1, waiting := [] }
+  let (settled, events) := changed.settle
   return (settled, .createdToken id trigger.controller :: events)
 
 /-- All assignments use the same source projection. Damage and lifelink
@@ -214,7 +220,7 @@ def Battle.advanceCombat (battle : Battle) (action : CombatAction) :
       ({ current with field }, traces ++ [.combat event])
     | .dealDamage batch =>
       let damaged := batch.foldl (Battle.deal board) current
-      let (settled, deaths) := damaged.settleDamage damaged.field.printed.length
+      let (settled, deaths) := damaged.settle
       let lost := (damaged.seats.filter fun player => player.life ≤ 0).map CombatPlayer.seat
       (settled, traces ++ [.combat event] ++ deaths ++ if lost.isEmpty then [] else [.lost lost]))
     (initial, [])
