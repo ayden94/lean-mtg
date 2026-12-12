@@ -276,6 +276,32 @@ def runCombatTests : IO Unit := do
     expect "Ordinary attacker deals damage in regular step; blocker with no recipient assigns none"
       (decide (hit.battle.seats = [⟨active, 20⟩, ⟨defender, 18⟩]))
 
+  let zeroPower := { first with characteristics := { first.characteristics with power := some 0 } }
+  let grantedStrike : Battlefield := { anthemField with
+    printed := [zeroPower, anthem]
+    effects := [{
+      id := 1, timestamp := 1, source := some anthem.object,
+      selector := .object zeroPower.object, changes := [.grantKeyword .firstStrike] }] }
+  let pump := { shrinkSpell with effect := .changeStats (.adjustStats 2 0) }
+  let lethalPlayers : List CombatPlayer := [⟨active, 20⟩, ⟨defender, 2⟩, ⟨spectator, 20⟩]
+  let .ok granted := Scenario.start lethalPlayers active grantedStrike 5 [pump]
+    | throw (IO.userError "Granted strike fixture was rejected")
+  let enteringFirst ← run granted [
+    .declareAttackers active [⟨zeroPower.object, defender⟩],
+    .pass active, .pass defender, .pass spectator, .declareBlockers defender [],
+    .pass active, .pass defender, .pass spectator]
+  let afterConcession ← run enteringFirst [
+    .assignDamage active [], .concede spectator, .assignDamage active [], .assignDamage defender [],
+    .cast active pump.object zeroPower.object {} {},
+    .pass active, .pass defender, .pass active, .pass defender]
+  expect "Loss of first strike during assignments does not make an attacker eligible for lethal second-step damage"
+    (match afterConcession.act (.assignDamage active [⟨zeroPower.object, .player defender, 2⟩]) with
+      | .error (.combat .invalidDamage) => true | _ => false)
+  let survived ← run afterConcession [.assignDamage active [], .assignDamage defender []]
+  expect "First-strike history survives a restarted assignment round; defender survives the second step"
+    (decide (survived.battle.seats = [⟨active, 20⟩, ⟨defender, 2⟩] ∧
+      survived.cursor = .priority ⟨active, []⟩))
+
   let combatSpell : CombatSpell := {
     object := ⟨3⟩, owner := active, effect := .changeStats (.adjustStats 1 1),
     costs := {

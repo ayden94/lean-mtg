@@ -166,6 +166,7 @@ structure Combat where
   declaredDefenders : List Seat := []
   engagements : List Engagement := []
   blocking : List ObjectId := []
+  firstEligible : List ObjectId := []
   cursor : CombatCursor := .attackers
 deriving DecidableEq, Repr
 
@@ -228,16 +229,16 @@ def Combat.advance (combat : Combat) (board : List Combatant) (action : CombatAc
       engagements, blocking := combat.blocking ++ blocks.map Block.blocker,
       cursor }, [])
   | .afterBlockers, .endPriority =>
+    let firstEligible := firstStrikeParticipants board combat.participants
     let cursor :=
-      CombatCursor.damage (if (firstStrikeParticipants board combat.participants).isEmpty then
-        .single else .first)
-    return ({ combat with cursor }, [])
+      CombatCursor.damage (if firstEligible.isEmpty then .single else .first)
+    return ({ combat with firstEligible, cursor }, [])
   | .damage step, .assign batch =>
     checkCombatDamage board combat.engagements step batch
     let next := match step with
-      | .first => some (StrikeStep.second (firstStrikeParticipants board combat.participants))
+      | .first => some (StrikeStep.second combat.firstEligible)
       | _ => none
-    return ({ combat with cursor := .afterDamage next }, [.dealDamage batch])
+    return ({ combat with firstEligible := [], cursor := .afterDamage next }, [.dealDamage batch])
   | .afterDamage next, .endPriority =>
     return ({ combat with cursor := next.map CombatCursor.damage |>.getD .endCombat }, [])
   | _, _ => throw .wrongStep
