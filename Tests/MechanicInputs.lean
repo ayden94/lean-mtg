@@ -43,7 +43,7 @@ def runMechanicInputTests : IO Unit := do
   let some reduced := seating.leave p2
     | throw (IO.userError "P2 could not leave valid seating")
   expect "Departure: P2 leaves at priority -> P3 receives it, not the stack"
-    (decide (forP2.onDeparture reduced false = .handOff ⟨p3, [p1]⟩))
+    (decide (forP2.onDeparture reduced = some ⟨p3, []⟩))
   expect "Departure: absent active-player anchor retains turn order"
     (decide (reduced.apnap p2 = [p3, p1] ∧ reduced.outcome = none))
   IO.println "Passed M5 casting-cost lock, exact payment and multi-seat priority regressions."

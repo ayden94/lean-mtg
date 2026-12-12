@@ -62,6 +62,12 @@ leaves, remaining damage cannot be assigned to that player. Trigger order
 at each priority boundary is explicit when a controller has multiple
 queued supported death triggers.
 
+A departing priority holder hands off to the next living seat without
+passing. After damage, creature deaths and life-total losses are checked
+from the same state; the next check sees all permanents and effects that
+left in that round. A terminal game does not run further checks or grant
+priority.
+
 An optional `hands` list defines supported one-target instant scenarios;
 optional `mana` lists `{seat, available}` pools available at the first
 priority window. Casts choose exactly one alternative or the normal cost,

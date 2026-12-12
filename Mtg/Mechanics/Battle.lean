@@ -113,19 +113,23 @@ private def Battlefield.remove (field : Battlefield) (ids : List ObjectId) : Bat
 
 -- In this battlefield model printed.controller is the original owner and
 -- controller; control changes are represented only by continuous effects.
-def Battle.departure (battle : Battle) (seat : Seat) : Battle :=
+private def Battle.removeBatch (battle : Battle) (died : List ObjectId) (left : List Seat) :
+    Battle :=
   let owned := battle.field.printed.filterMap fun object =>
-    if object.controller = seat then some object.object else none
-  let field := battle.field.remove owned
+    if object.controller ∈ left then some object.object else none
+  let field := battle.field.remove (died ++ owned)
   let effects := field.effects.filter fun effect =>
     !(effect.changes.any fun change => match change with
-      | .setController recipient => recipient == seat
+      | .setController recipient => decide (recipient ∈ left)
       | _ => false)
   let remaining := battle.updateField { field with effects }
   { remaining with
-    seats := remaining.seats.filter fun player => player.seat != seat
-    combat := remaining.combat.departure seat
-    waiting := remaining.waiting.filter fun trigger => trigger.controller != seat }
+    seats := remaining.seats.filter fun player => decide (player.seat ∉ left)
+    combat := left.foldl Combat.departure remaining.combat
+    waiting := remaining.waiting.filter fun trigger => decide (trigger.controller ∉ left) }
+
+def Battle.departure (battle : Battle) (seat : Seat) : Battle :=
+  battle.removeBatch [] [seat]
 
 private def Battlefield.deathTriggers (field : Battlefield) (died : List ObjectId) :
     List TokenTrigger :=
@@ -141,24 +145,32 @@ private def Battlefield.deathTriggers (field : Battlefield) (died : List ObjectI
           some ⟨source.object, source.controller, token⟩
         else none
 
+def Battle.settleBatch (battle : Battle) (lost : List Seat) : Battle × List BattleTrace :=
+  let died := battle.field.combatants.filterMap fun creature =>
+    let status := battle.field.statusOf creature.object
+    if creature.toughness ≤ 0 ||
+        (!creature.keywords.contains .indestructible &&
+          (status.dealtDeathtouch || decide (creature.toughness ≤ Int.ofNat creature.damage))) then
+      some creature.object
+    else none
+  let checked := { battle with field := { battle.field with
+    status := battle.field.status.map fun entry => { entry with dealtDeathtouch := false } } }
+  if died.isEmpty && lost.isEmpty then (checked, []) else
+    let triggers := (battle.field.deathTriggers died).filter fun trigger =>
+      decide (trigger.controller ∉ lost)
+    let removed := checked.removeBatch died lost
+    let events := (if died.isEmpty then [] else [.died died]) ++
+      (if lost.isEmpty then [] else [.lost lost]) ++
+      (if triggers.isEmpty then [] else [.queued triggers])
+    ({ removed with waiting := removed.waiting ++ triggers }, events)
+
 private def Battle.settleDamage (battle : Battle) : Nat → Battle × List BattleTrace
   | 0 => (battle, [])
   | fuel + 1 =>
-    let died := battle.field.combatants.filterMap fun creature =>
-      let status := battle.field.statusOf creature.object
-      if creature.toughness ≤ 0 ||
-          (!creature.keywords.contains .indestructible &&
-            (status.dealtDeathtouch || decide (creature.toughness ≤ Int.ofNat creature.damage))) then
-        some creature.object
-      else none
-    let checked := { battle with field := { battle.field with
-      status := battle.field.status.map fun entry => { entry with dealtDeathtouch := false } } }
-    if died.isEmpty then (checked, []) else
-      let triggers := checked.field.deathTriggers died
-      let removed := checked.updateField (checked.field.remove died)
-      let (settled, events) :=
-        ({ removed with waiting := removed.waiting ++ triggers } : Battle).settleDamage fuel
-      (settled, [.died died] ++ (if triggers.isEmpty then [] else [.queued triggers]) ++ events)
+    let (next, events) := battle.settleBatch []
+    if events.isEmpty then (next, []) else
+      let (settled, later) := next.settleDamage fuel
+      (settled, events ++ later)
 
 def Battle.settle (battle : Battle) : Battle × List BattleTrace :=
   battle.settleDamage (battle.field.printed.length + 1)
@@ -220,9 +232,7 @@ def Battle.advanceCombat (battle : Battle) (action : CombatAction) :
       ({ current with field }, traces ++ [.combat event])
     | .dealDamage batch =>
       let damaged := batch.foldl (Battle.deal board) current
-      let (settled, deaths) := damaged.settle
-      let lost := (damaged.seats.filter fun player => player.life ≤ 0).map CombatPlayer.seat
-      (settled, traces ++ [.combat event] ++ deaths ++ if lost.isEmpty then [] else [.lost lost]))
+      (damaged, traces ++ [.combat event]))
     (initial, [])
   return (next, traces)
 

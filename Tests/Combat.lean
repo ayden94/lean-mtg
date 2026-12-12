@@ -106,10 +106,12 @@ def runCombatTests : IO Unit := do
       cursor := .damage .single } }
   let assigned : List CombatDamage :=
     [⟨attacker.object, .creature guard.object, 3⟩, ⟨guard.object, .creature attacker.object, 2⟩]
-  let (settled, traces) ← unwrap (battle.advanceCombat (.assign assigned))
+  let (damaged, damageTraces) ← unwrap (battle.advanceCombat (.assign assigned))
+  let (settled, sbaTraces) := damaged.settle
   expect "Battle: layered power and simultaneous lethal -> both creatures die in one SBA batch"
     (settled.field.printed.isEmpty &&
-      decide (traces = [.combat (.dealDamage assigned), .died [attacker.object, guard.object]]))
+      decide (damageTraces ++ sbaTraces =
+        [.combat (.dealDamage assigned), .died [attacker.object, guard.object]]))
 
   let [first, second] := printed | throw (IO.userError "Expected two printed combatants")
   let watcher := { first with text := [.whenSubtypeDies "Cleric" true
@@ -138,7 +140,7 @@ def runCombatTests : IO Unit := do
     | throw (IO.userError "valid three-player battlefield rejected")
   let script : List ScenarioAction := [
     .declareAttackers active [⟨attacker.object, defender⟩], .pass active, .concede defender,
-    .pass spectator, .pass active, .pass spectator]
+    .pass spectator, .pass active, .pass active, .pass spectator]
   let final ← run table script
   expect "Three-player combat: defending player concedes at priority -> no damage to a departed defender"
     (decide (final.cursor = .done ∧ final.battle.seats = [⟨active, 20⟩, ⟨spectator, 20⟩]))
@@ -300,6 +302,64 @@ def runCombatTests : IO Unit := do
     match frame with | .trigger trigger => some trigger.source | _ => none
   expect "APNAP: nonactive player's trigger on top, then active player's explicit order"
     (decide (ordered.stack.filterMap sourceId = [⟨5⟩, ⟨3⟩, ⟨4⟩]))
+
+  let outgoing := { anthem with controller := defender }
+  let recipient := { first with object := ⟨5⟩, controller := spectator }
+  let fragile := {
+    fragile with
+    characteristics := { fragile.characteristics with subtypes := ["Tape"] }
+    text := [.whenSubtypeDies "Tape" false
+        { subtype := "Mark", colors := [.black], power := 2, toughness := 2 }] }
+  let waitingSpell := { rescue with object := ⟨40⟩, owner := spectator }
+  let departureWithoutPass : List ScenarioAction := [
+    .declareAttackers active [], .pass active, .pass defender,
+    .cast spectator waitingSpell.object recipient.object {} {},
+    .pass spectator, .pass active, .concede defender]
+  for withTrigger in [true, false] do
+    let piece := if withTrigger then fragile else { fragile with text := [] }
+    let field := { anthemField with printed := [piece, outgoing, recipient] }
+    let .ok rotated := Scenario.start players active field 90 [waitingSpell]
+      | throw (IO.userError "Priority departure fixture was rejected")
+    let continued ← run rotated departureWithoutPass
+    expect "Priority holder concedes: next living seat can respond, spell does not auto-resolve"
+      (decide (continued.cursor = .priority ⟨spectator, []⟩ ∧
+        continued.stack.length = if withTrigger then 2 else 1) && continued.graveyard.isEmpty)
+    let _ ← run continued [.pass spectator]
+  let vacant ← run table [.declareAttackers active [], .pass active, .pass defender, .concede spectator]
+  expect "Priority holder concedes to empty stack: combat does not advance without another pass round"
+    (decide (vacant.cursor = .priority ⟨active, []⟩ ∧ vacant.battle.combat.cursor = .afterAttackers))
+
+  let animator := { first with object := ⟨3⟩ }
+  let guard := { second with object := ⟨4⟩ }
+  let beneficiary := { first with object := ⟨5⟩, characteristics := {
+    first.characteristics with toughness := some 1 } }
+  let debuff := { outgoing with object := ⟨6⟩ }
+  let layeredBattle : Battlefield := {
+    printed := [first, animator, guard, beneficiary, debuff]
+    effects := [
+      { id := 1, timestamp := 1, source := some animator.object,
+        selector := .object beneficiary.object, changes := [.adjustStats 0 1] },
+      { id := 2, timestamp := 2, source := some debuff.object,
+        selector := .object beneficiary.object, changes := [.adjustStats 0 (-1)] }] }
+  for (life, hasSpectator) in [(2, true), (3, true), (2, false)] do
+    let participants : List CombatPlayer := [⟨active, 20⟩, ⟨defender, life⟩] ++
+      (if hasSpectator then [⟨spectator, 20⟩] else [])
+    let passes : List ScenarioAction := [.pass active, .pass defender] ++
+      (if hasSpectator then [.pass spectator] else [])
+    let .ok contest := Scenario.start participants active layeredBattle 90
+      | throw (IO.userError "Simultaneous SBA fixture was rejected")
+    let resolved ← run contest
+      ([.declareAttackers active [⟨first.object, defender⟩, ⟨animator.object, defender⟩]] ++ passes ++
+        [.declareBlockers defender [⟨guard.object, animator.object⟩]] ++ passes ++
+        [.assignDamage active [⟨first.object, .player defender, 2⟩,
+           ⟨animator.object, .creature guard.object, 2⟩],
+         .assignDamage defender [⟨guard.object, .creature animator.object, 2⟩]] ++
+        (if hasSpectator then [.assignDamage spectator []] else []))
+    expect "Simultaneous SBA: dead source and losing seat removed together before next check"
+      (resolved.battle.field.printed.any (·.object == beneficiary.object) == (life == 2))
+    unless hasSpectator do
+      expect "Simultaneous SBA: terminal duel -> winner with beneficiary still present"
+        (decide (resolved.cursor = .gameOver (.winner active)))
   IO.println "Passed M5 combat declaration and staged damage assignment regressions."
 
 end Mtg.Tests.M5

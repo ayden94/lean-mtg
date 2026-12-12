@@ -74,9 +74,8 @@ def Priority.pass (priority : Priority) (seating : Seating) (actor : Seat)
 def Priority.takeAction (priority : Priority) (seating : Seating) (actor : Seat) : Option Priority :=
   if actor = priority.holder ∧ seating.isPresent actor then some { holder := actor } else none
 
-def Priority.onDeparture (priority : Priority) (seatingAfter : Seating)
-    (stackEmpty : Bool) : PriorityResult :=
-  if seatingAfter.isPresent priority.holder then .handOff priority
-  else priority.next seatingAfter stackEmpty
+def Priority.onDeparture (priority : Priority) (seatingAfter : Seating) : Option Priority :=
+  if seatingAfter.isPresent priority.holder then some priority
+  else (seatingAfter.after priority.holder).head?.map fun holder => { holder }
 
 end Mtg.Mechanics

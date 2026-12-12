@@ -129,16 +129,14 @@ def Scenario.start (players : List CombatPlayer) (active : Seat) (field : Battle
 private def Scenario.turnOrder (scenario : Scenario) : List Seat :=
   scenario.seating.apnap scenario.battle.combat.active
 
-private def Scenario.removeSeat (scenario : Scenario) (seat : Seat) : Scenario :=
-  match scenario.seating.leave seat with
-  | none => scenario
-  | some seating => { scenario with
-      seating, battle := scenario.battle.departure seat
-      stack := scenario.stack.filter fun frame => frame.controller != seat
-      hands := scenario.hands.filter fun card => card.owner != seat
-      mana := scenario.mana.filter fun pool => pool.seat != seat
-      faces := scenario.faces.filter fun face => face.printed.controller != seat
-      graveyard := scenario.graveyard.filter fun entry => entry.1 != seat }
+private def Scenario.dropSeats (scenario : Scenario) (lost : List Seat) : Scenario :=
+  let seating := lost.foldl (fun seats seat => (seats.leave seat).getD seats) scenario.seating
+  { scenario with
+    seating
+    stack := scenario.stack.filter fun frame => decide (frame.controller ∉ lost)
+    hands := scenario.hands.filter fun card => decide (card.owner ∉ lost)
+    mana := scenario.mana.filter fun pool => decide (pool.seat ∉ lost)
+    graveyard := scenario.graveyard.filter fun entry => decide (entry.1 ∉ lost) }
 
 private def Scenario.doneIfTerminal (scenario : Scenario) : Scenario :=
   match scenario.seating.outcome with
@@ -150,21 +148,24 @@ private def Scenario.updateBattle (scenario : Scenario) (battle : Battle) : Scen
     battle
     faces := scenario.faces.filter fun face => battle.field.printed.any (·.object == face.printed.id) }
 
-private def Scenario.settleDepartures (scenario : Scenario) : Scenario × List BattleTrace :=
-  let updated := scenario.doneIfTerminal
-  match updated.cursor with
-  | .gameOver _ => (updated, [])
-  | _ =>
-    let (battle, events) := updated.battle.settle
-    (updated.updateBattle battle, events)
+private def Scenario.settle (scenario : Scenario) : Nat → Scenario × List BattleTrace
+  | 0 => (scenario, [])
+  | fuel + 1 =>
+    let lost := scenario.battle.seats.filterMap fun player =>
+      if player.life ≤ 0 then some player.seat else none
+    let (battle, events) := scenario.battle.settleBatch lost
+    let next := ((scenario.updateBattle battle).dropSeats lost).doneIfTerminal
+    match next.cursor with
+    | .gameOver _ => ({ next with battle := { next.battle with waiting := [] } },
+      events.filter fun event => match event with | .queued _ => false | _ => true)
+    | _ =>
+      if events.isEmpty then (next, []) else
+        let (settled, later) := next.settle fuel
+        (settled, events ++ later)
 
 private def Scenario.withBattle (scenario : Scenario) (battle : Battle) :
     Scenario × List BattleTrace :=
-  let initial := scenario.updateBattle battle
-  let lost := battle.seats.filterMap fun player =>
-    if player.life ≤ 0 then some player.seat else none
-  if lost.isEmpty then (initial, [])
-  else (lost.foldl Scenario.removeSeat initial).settleDepartures
+  (scenario.updateBattle battle).settle (battle.field.printed.length + battle.seats.length + 1)
 
 private def Scenario.enqueue (scenario : Scenario) (actor : Seat) (topFirst : List TokenTrigger) :
     Scenario :=
@@ -321,19 +322,20 @@ def Scenario.act (scenario : Scenario) (action : ScenarioAction) :
   | .done, _ | .gameOver _, _ => throw .wrongCursor
   | cursor, .concede actor =>
     unless scenario.seating.isPresent actor do throw .wrongPlayer
-    let (next, departures) := (scenario.removeSeat actor).settleDepartures
+    let battle := scenario.battle.departure actor
+    let removed := (scenario.dropSeats [actor]).updateBattle battle
+    let (next, departures) :=
+      match removed.doneIfTerminal.cursor with
+      | .gameOver outcome => ({ removed with cursor := .gameOver outcome }, [])
+      | _ => removed.withBattle battle
     let (next, traces) ← match next.cursor with
       | .gameOver _ => pure (next, [])
       | _ =>
         match cursor with
         | .priority current =>
-          let decision := current.onDeparture next.seating next.stack.isEmpty
-          if next.battle.waiting.isEmpty then next.applyPriority decision
-          else
-            let holder := match decision with
-              | .handOff priority => some priority.holder
-              | _ => none
-            pure (next.beginPriority holder, [])
+          let some priority := current.onDeparture next.seating | throw .invalidState
+          pure (if next.battle.waiting.isEmpty then { next with cursor := .priority priority }
+            else next.beginPriority (some priority.holder), [])
         | .orderTriggers orderingActor holder =>
           pure (if actor = orderingActor then next.beginPriority (some holder) else next, [])
         | .assignDamage .. =>
