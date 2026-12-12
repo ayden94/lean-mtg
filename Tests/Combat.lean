@@ -140,7 +140,9 @@ def runCombatTests : IO Unit := do
     | throw (IO.userError "valid three-player battlefield rejected")
   let script : List ScenarioAction := [
     .declareAttackers active [⟨attacker.object, defender⟩], .pass active, .concede defender,
-    .pass spectator, .pass active, .pass active, .pass spectator]
+    .pass spectator, .pass active, .pass active, .pass spectator,
+    .assignDamage active [], .assignDamage spectator [],
+    .pass active, .pass spectator, .pass active, .pass spectator]
   let final ← run table script
   expect "Three-player combat: defending player concedes at priority -> no damage to a departed defender"
     (decide (final.cursor = .done ∧ final.battle.seats = [⟨active, 20⟩, ⟨spectator, 20⟩]))
@@ -223,6 +225,27 @@ def runCombatTests : IO Unit := do
   expect "CLI v6: blocker stops being a creature -> no legal recipient, but attacker stays blocked"
     (emptyExit == 0 && obsoleteExit == 1 && (match obsolete.getObjValAs? String "code" with
       | .ok code => code == "illegal_action" | _ => false))
+
+  let lone := { inactive with controller := active }
+  let soleAttackerField := { animationField with printed := [lone, animator] }
+  let .ok sole := Scenario.start duelPlayers active soleAttackerField 5 [shrinkSpell]
+    | throw (IO.userError "Sole attacking artifact fixture was rejected")
+  let afterEmptyBlockers ← run sole [
+    .declareAttackers active [⟨lone.object, defender⟩],
+    .cast active shrinkSpell.object animator.object {} {},
+    .pass active, .pass defender, .pass active, .pass defender]
+  expect "All declared attackers cease attacking: the empty blocker step still gives priority"
+    (decide (afterEmptyBlockers.battle.combat.engagements = [] ∧
+      afterEmptyBlockers.battle.combat.cursor = .afterBlockers ∧
+      afterEmptyBlockers.cursor = .priority ⟨active, []⟩))
+  let afterEmptyDamage ← run afterEmptyBlockers [
+    .pass active, .pass defender, .assignDamage active [], .assignDamage defender []]
+  expect "All declared attackers cease attacking: empty damage step still gives priority"
+    (decide (afterEmptyDamage.battle.combat.cursor = .afterDamage none ∧
+      afterEmptyDamage.cursor = .priority ⟨active, []⟩))
+  let afterNoDeclaration ← run sole [.declareAttackers active [], .pass active, .pass defender]
+  expect "No declared attackers: skip both the blockers and combat damage steps"
+    (decide (afterNoDeclaration.battle.combat.cursor = .endCombat))
 
   let combatSpell : CombatSpell := {
     object := ⟨3⟩, owner := active, effect := .changeStats (.adjustStats 1 1),

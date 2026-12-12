@@ -66,7 +66,9 @@ A departing priority holder hands off to the next living seat without
 passing. After damage, creature deaths and life-total losses are checked
 from the same state; the next check sees all permanents and effects that
 left in that round. A terminal game does not run further checks or grant
-priority.
+priority. An empty attack declaration skips blockers and damage. If
+creatures attacked but left combat afterward, the later priority
+windows remain even when the only legal assignments are empty.
 
 An optional `hands` list defines supported one-target instant scenarios;
 optional `mana` lists `{seat, available}` pools available at the first

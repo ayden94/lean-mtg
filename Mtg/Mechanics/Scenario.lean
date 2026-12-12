@@ -206,7 +206,7 @@ private def Scenario.endPriority (scenario : Scenario) :
   let (next, departures) := scenario.withBattle battle
   let next := { next with mana := [] }
   let next := match battle.combat.cursor with
-    | .endCombat => next.beginPriority
+    | .afterBlockers | .endCombat => next.beginPriority
     | .damage _ => { next with cursor := .assignDamage next.turnOrder [] }
     | _ => { next with cursor := .declaration }
   return (next, traces ++ departures)

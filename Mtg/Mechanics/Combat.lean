@@ -163,6 +163,7 @@ deriving DecidableEq, Repr
 structure Combat where
   active : Seat
   opponents : List Seat
+  attackersDeclared : Bool := false
   engagements : List Engagement := []
   cursor : CombatCursor := .attackers
 deriving DecidableEq, Repr
@@ -202,11 +203,15 @@ def Combat.advance (combat : Combat) (board : List Combatant) (action : CombatAc
   | .attackers, .attack actor attacks =>
     unless actor = combat.active do throw .invalidAttackers
     let (engagements, taps) ← declareAttackers board actor combat.opponents attacks
-    return ({ combat with engagements, cursor := .afterAttackers }, [.tapAttackers taps])
+    return ({ combat with
+      engagements, attackersDeclared := !attacks.isEmpty, cursor := .afterAttackers }, [.tapAttackers taps])
   | .afterAttackers, .endPriority =>
     let defenders := combat.opponents.filter fun seat =>
       combat.engagements.any fun e => e.defenderPresent && decide (seat = e.attack.defender)
-    let cursor := if defenders.isEmpty then CombatCursor.endCombat else .blockers defenders
+    let cursor :=
+      if !combat.attackersDeclared then CombatCursor.endCombat
+      else if defenders.isEmpty then .afterBlockers
+      else .blockers defenders
     return ({ combat with cursor }, [])
   | .blockers (defender :: rest), .block actor blocks =>
     unless actor = defender do throw .invalidBlockers
@@ -214,8 +219,9 @@ def Combat.advance (combat : Combat) (board : List Combatant) (action : CombatAc
     let cursor := if rest.isEmpty then CombatCursor.afterBlockers else .blockers rest
     return ({ combat with engagements, cursor }, [])
   | .afterBlockers, .endPriority =>
-    let cursor := if combat.engagements.isEmpty then CombatCursor.endCombat else
-      .damage (if (firstStrikeParticipants board combat.engagements).isEmpty then .single else .first)
+    let cursor :=
+      CombatCursor.damage (if (firstStrikeParticipants board combat.engagements).isEmpty then
+        .single else .first)
     return ({ combat with cursor }, [])
   | .damage step, .assign batch =>
     checkCombatDamage board combat.engagements step batch
