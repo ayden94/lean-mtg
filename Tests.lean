@@ -86,3 +86,19 @@ def main : IO Unit := do
   Mtg.Tests.M5.runLayerTests
   Mtg.Tests.M5.runFaceTests
   Mtg.Tests.M5.runMechanicInputTests
+  let forest := "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6"
+  let resolveCard (revision oracleId : String) := Json.mkObj [
+    ("version", toJson (7 : Nat)), ("revision", toJson revision),
+    ("operation", toJson "resolveCard"), ("oracleId", toJson oracleId)]
+  let corpusRevision := "oracle-2026-12-11-m6.1"
+  assertSuccess "CLI v7: Forest resolves to its executable green mana profile"
+    (resolveCard corpusRevision forest)
+    (json% {"version": 7, "status": "resolveCard", "revision": "oracle-2026-12-11-m6.1",
+      "entry": {"definitionId": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+        "profile": {"type": "basicLand", "mana": "green"}}})
+  assertError "CLI v7: existing identity with stale revision cannot resolve"
+    (resolveCard "stale" forest).compress "revision_mismatch"
+  assertError "CLI v7: known partial creature cannot resolve as playable"
+    (resolveCard corpusRevision "cb814e16-acf7-41d5-a357-1323dcc369f3").compress "unsupported_card"
+  assertError "CLI v7: unregistered identity cannot resolve as a no-op"
+    (resolveCard corpusRevision "00000000-0000-0000-0000-000000000000").compress "unknown_identity"
