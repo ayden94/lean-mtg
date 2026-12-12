@@ -230,10 +230,13 @@ def runCombatTests : IO Unit := do
   let soleAttackerField := { animationField with printed := [lone, animator] }
   let .ok sole := Scenario.start duelPlayers active soleAttackerField 5 [shrinkSpell]
     | throw (IO.userError "Sole attacking artifact fixture was rejected")
-  let afterEmptyBlockers ← run sole [
+  let beforeEmptyBlockers ← run sole [
     .declareAttackers active [⟨lone.object, defender⟩],
     .cast active shrinkSpell.object animator.object {} {},
     .pass active, .pass defender, .pass active, .pass defender]
+  expect "All declared attackers cease attacking: the defending player can submit empty blockers"
+    (decide (beforeEmptyBlockers.battle.combat.cursor = .blockers [defender]))
+  let afterEmptyBlockers ← run beforeEmptyBlockers [.declareBlockers defender []]
   expect "All declared attackers cease attacking: the empty blocker step still gives priority"
     (decide (afterEmptyBlockers.battle.combat.engagements = [] ∧
       afterEmptyBlockers.battle.combat.cursor = .afterBlockers ∧

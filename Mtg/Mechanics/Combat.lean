@@ -163,7 +163,7 @@ deriving DecidableEq, Repr
 structure Combat where
   active : Seat
   opponents : List Seat
-  attackersDeclared : Bool := false
+  declaredDefenders : List Seat := []
   engagements : List Engagement := []
   cursor : CombatCursor := .attackers
 deriving DecidableEq, Repr
@@ -203,13 +203,13 @@ def Combat.advance (combat : Combat) (board : List Combatant) (action : CombatAc
   | .attackers, .attack actor attacks =>
     unless actor = combat.active do throw .invalidAttackers
     let (engagements, taps) ← declareAttackers board actor combat.opponents attacks
-    return ({ combat with
-      engagements, attackersDeclared := !attacks.isEmpty, cursor := .afterAttackers }, [.tapAttackers taps])
+    let declaredDefenders := (attacks.map Attack.defender).eraseDups
+    return ({ combat with engagements, declaredDefenders, cursor := .afterAttackers },
+      [.tapAttackers taps])
   | .afterAttackers, .endPriority =>
-    let defenders := combat.opponents.filter fun seat =>
-      combat.engagements.any fun e => e.defenderPresent && decide (seat = e.attack.defender)
+    let defenders := combat.opponents.filter fun seat => decide (seat ∈ combat.declaredDefenders)
     let cursor :=
-      if !combat.attackersDeclared then CombatCursor.endCombat
+      if combat.declaredDefenders.isEmpty then CombatCursor.endCombat
       else if defenders.isEmpty then .afterBlockers
       else .blockers defenders
     return ({ combat with cursor }, [])
