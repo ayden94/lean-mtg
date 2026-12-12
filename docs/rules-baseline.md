@@ -56,6 +56,24 @@ only standard `propext`, `Quot.sound`, and `Classical.choice`
 projection has no axiom dependency. No project-specific or admitted
 axioms were reported.
 
+## M3 combo-capable effects
+
+| CR references | Owner | Supported boundary |
+| --- | --- | --- |
+| 302.6, 106.12, 118.11, 602.2, 605.1a, 605.3b | `Mtg/Combo/Stack.lean` | Current source/target and exact activation costs; no response in the middle of a cost or mana ability. |
+| 614.5–6, 615.1, 616.1e–f, 120.4 | `Mtg/Combo/Events.lean` | Fixed local replacement/prevention patterns; explicit affected-player choice, re-evaluate applicability and do not reapply the same rule to one proposal. |
+| 119, 120.3, 122, 111, 400.7, 701.7–8, 701.21, 701.26 | `Mtg/Combo/Primitive.lean` | Typed life, damage, counters, tokens, movement, sacrifice and tap/untap; M1 proof-producing move reused. |
+| 101.4, 113.7a, 603.2–3, 603.6, 608.2b–d | `Mtg/Combo/Events.lean`, `Stack.lean` | Register from committed events, preserve source provenance, APNAP trigger ordering and LIFO resolution with targets and choices. |
+| 117.5, 303.4c, 404.3, 702.12b, 704.3–5 | `Mtg/Combo/Sba.lean` | Repeated supported SBA batches, then triggers and priority. Multiple same-owner simultaneous graveyard moves are rejected rather than guessing order. |
+| 106.4, 117.4, 500.2 | `Mtg/Combo/Stack.lean` | When both players pass on the empty stack, stop at the end of this scenario step and empty mana. |
+
+`Mtg.Combo.advance_zero` and `Mtg.Combo.continue_add` prove the zero-fuel
+snapshot identity and equivalence of split and uninterrupted automatic
+budgets, including the concatenated trace and errors. These are not
+reachability, full rules fidelity, or loop termination theorems. See
+[protocol v4](protocol-v4.md) for scenario setup, supported mechanics,
+state trust and official card references.
+
 ## Model scope
 
 `GameState.WellFormed` expresses structural validity of a two-player snapshot,

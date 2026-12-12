@@ -7,7 +7,7 @@ name = "Mtg"
 
 [[lean_lib]]
 name = "MtgTestSupport"
-roots = ["Tests.Model", "Tests.StateProtocol", "Tests.PlayFixture", "Tests.PlayTurn", "Tests.PlayStack", "Tests.PlayProtocol"]
+roots = ["Tests.Model", "Tests.StateProtocol", "Tests.PlayFixture", "Tests.PlayTurn", "Tests.PlayStack", "Tests.PlayProtocol", "Tests.ComboFixture", "Tests.Combo"]
 
 [[lean_exe]]
 name = "mtg"

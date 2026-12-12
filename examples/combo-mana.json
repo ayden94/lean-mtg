@@ -1,0 +1,85 @@
+{
+  "version": 4,
+  "operation": "act",
+  "fuel": 0,
+  "action": {
+    "activate": {
+      "actor": "p1", "source": 1, "index": 0, "target": null,
+      "payment": { "white": 0, "blue": 0, "black": 0, "red": 0, "green": 0, "colorless": 0 }
+    }
+  },
+  "state": {
+    "active": "p1",
+    "step": "precombatMain",
+    "cursor": { "priority": { "player": "p1", "passed": false } },
+    "game": {
+      "life": { "playerOneLife": 20, "playerTwoLife": 20 },
+      "nextObjectId": 20,
+      "objects": [
+        {
+          "id": 1, "zone": { "type": "battlefield" }, "controller": "p1", "counters": [],
+          "card": {
+            "id": 101, "definitionId": "Basalt Monolith", "owner": "p1",
+            "characteristics": {
+              "name": "Basalt Monolith", "cardTypes": ["Artifact"], "toughness": null,
+              "manaCost": null, "colors": [], "colorIndicator": [], "supertypes": [],
+              "subtypes": [], "abilityRefs": [], "rulesTextRef": null, "power": null,
+              "loyalty": null, "defense": null
+            }
+          }
+        },
+        {
+          "id": 2, "zone": { "type": "battlefield" }, "controller": "p1", "counters": [],
+          "card": {
+            "id": 102, "definitionId": "Mana Reflection", "owner": "p1",
+            "characteristics": {
+              "name": "Mana Reflection", "cardTypes": ["Enchantment"], "toughness": null,
+              "manaCost": null, "colors": [], "colorIndicator": [], "supertypes": [],
+              "subtypes": [], "abilityRefs": [], "rulesTextRef": null, "power": null,
+              "loyalty": null, "defense": null
+            }
+          }
+        }
+      ]
+    },
+    "nextCardId": 200,
+    "mana": {
+      "p1": { "white": 0, "blue": 0, "black": 0, "red": 0, "green": 0, "colorless": 0 },
+      "p2": { "white": 0, "blue": 0, "black": 0, "red": 0, "green": 0, "colorless": 0 }
+    },
+    "tapped": [],
+    "summoningSick": [],
+    "damage": [],
+    "stack": [],
+    "waiting": [],
+    "catalog": [
+      {
+        "definitionId": "Basalt Monolith", "kinds": ["artifact"], "baseToughness": null,
+        "indestructible": false, "token": false, "enchanted": null, "triggered": [], "replacements": [],
+        "activated": [
+          {
+            "target": "none",
+            "cost": {
+              "tap": true, "sacrifice": false, "counters": null,
+              "mana": { "generic": 0, "required": { "white": 0, "blue": 0, "black": 0, "red": 0, "green": 0, "colorless": 0 } }
+            },
+            "effects": [{ "effect": { "addMana": { "player": "controller", "mana": "colorless", "amount": 3 } }, "condition": "always", "optional": false }]
+          },
+          {
+            "target": "none",
+            "cost": {
+              "tap": false, "sacrifice": false, "counters": null,
+              "mana": { "generic": 3, "required": { "white": 0, "blue": 0, "black": 0, "red": 0, "green": 0, "colorless": 0 } }
+            },
+            "effects": [{ "effect": { "untap": { "object": "source" } }, "condition": "always", "optional": false }]
+          }
+        ]
+      },
+      {
+        "definitionId": "Mana Reflection", "kinds": ["enchantment"], "baseToughness": null,
+        "indestructible": false, "token": false, "enchanted": null, "triggered": [], "activated": [],
+        "replacements": [{ "increaseTappedMana": { "extraCopies": 1 } }]
+      }
+    ]
+  }
+}

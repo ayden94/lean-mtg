@@ -20,13 +20,16 @@ def ManaPool.empty : ManaPool := {}
 def ManaPool.total (pool : ManaPool) : Nat :=
   pool.white + pool.blue + pool.black + pool.red + pool.green + pool.colorless
 
-def ManaPool.addOne (pool : ManaPool) : ManaKind → ManaPool
-  | .white => { pool with white := pool.white + 1 }
-  | .blue => { pool with blue := pool.blue + 1 }
-  | .black => { pool with black := pool.black + 1 }
-  | .red => { pool with red := pool.red + 1 }
-  | .green => { pool with green := pool.green + 1 }
-  | .colorless => { pool with colorless := pool.colorless + 1 }
+def ManaPool.add (pool : ManaPool) (amount : Nat) : ManaKind → ManaPool
+  | .white => { pool with white := pool.white + amount }
+  | .blue => { pool with blue := pool.blue + amount }
+  | .black => { pool with black := pool.black + amount }
+  | .red => { pool with red := pool.red + amount }
+  | .green => { pool with green := pool.green + amount }
+  | .colorless => { pool with colorless := pool.colorless + amount }
+
+def ManaPool.addOne (pool : ManaPool) (kind : ManaKind) : ManaPool :=
+  pool.add 1 kind
 
 def ManaPool.Within (needed available : ManaPool) : Prop :=
   needed.white ≤ available.white ∧ needed.blue ≤ available.blue ∧

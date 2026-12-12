@@ -4,15 +4,17 @@ An experimental, headless Magic: The Gathering rules engine written in Lean 4.
 The long-term goal is executable rules with machine-checked correctness
 properties, including interactions among all ordinary Comprehensive Rules cards.
 
-**Status: M2 — restricted two-player turn/priority engine, not a full MTG engine.**
+**Status: M3 — restricted turn/priority engine and combo scenario runner, not a full MTG engine.**
 The version 1 life-effect prototype remains supported. Version 2 adds
 ordinary face-up card snapshots, a verified cross-zone movement primitive,
 recorded library shuffle outcomes, deterministic replay and baseline visibility.
 Version 3 adds turn and priority progression, basic-land mana, explicit
 simple life-spell casting/payment, LIFO resolution, basic life/empty-draw
 state-based actions, cleanup choices, and resumable rule-linked execution.
-The engine does not yet implement creatures/combat actions, damage,
-triggers, replacement/continuous effects, or the full card corpus.
+Version 4 adds a typed ability/effect program, local replacement and
+prevention, trigger ordering and basic creature SBAs in midstep combo
+scenarios. It does not implement combat, general continuous effects, a
+full card corpus, or proof-backed loop adjudication yet.
 
 ## Quickstart
 
@@ -26,6 +28,7 @@ lake build --wfail
 .lake/build/bin/mtg < examples/life-loss.json
 .lake/build/bin/mtg < examples/move-card.json
 .lake/build/bin/mtg < examples/play-cast.json
+.lake/build/bin/mtg < examples/combo-mana.json
 lake exe mtg-tests
 ```
 
@@ -98,6 +101,15 @@ game over, or suspend at an automatic cursor. Suspension is resumable, not
 a draw or other game outcome. See the [version 3 protocol](docs/protocol-v3.md)
 for the complete contract and limitations.
 
+## M3 combo scenario API
+
+[Version 4](docs/protocol-v4.md) runs midstep ability and effect
+scenarios through typed events, replacements, choices, triggers and
+state-based actions. The mana example suspends after accepting the
+activation; resuming applies Mana Reflection and leaves the controller
+with six colorless mana. An ability source is resolved by its current
+object identity, not by a special-case card-pair rule.
+
 ## Architecture
 
 ```text
@@ -118,14 +130,16 @@ JSON request → typed card definition + state + selected player
   recorded shuffles, replay and preservation theorems.
 - `Mtg/Play/`: typed turn and priority cursors, mana, card profiles,
   explicit actions, automatic ticks and the bounded execution engine.
-- `Mtg/Protocol/`: version 2 and 3 codecs and dispatch, alongside v1.
+- `Mtg/Combo/`: typed v4 programs, event pipelines, stack and resumable
+  priority, with proof-producing M1 zone moves and M2 mana/priority primitives.
+- `Mtg/Protocol/`: version 2–4 codecs and dispatch, alongside v1.
 - `Main.lean`: process boundary; reads stdin and emits the JSON response.
 - `Tests.lean`, `Tests/`: state and protocol regression tests, including the
   actual CLI executable.
 
 The proofs establish properties of this restricted model, not fidelity to the
-full official rules. Future milestones will introduce richer game effects,
-trigger and replacement processing, and a typed card DSL.
+full official rules. Future milestones will verify repeatable segments
+for loop adjudication and broaden the supported game mechanics.
 
 The first flagship milestone is proof-backed combo analysis. Loop detection is
 separate from loop verification and official shortcut adjudication. An
@@ -134,7 +148,7 @@ unverified repetition or an exhausted execution budget is not proof of a draw.
 ## Roadmap
 
 See the [roadmap issue](https://github.com/ayden94/lean-mtg/issues/1) and
-[M2](https://github.com/ayden94/lean-mtg/issues/4). The official
+[M3](https://github.com/ayden94/lean-mtg/issues/5). The official
 [Comprehensive Rules](https://magic.wizards.com/en/rules) are the intended
 normative source for future game semantics.
 
