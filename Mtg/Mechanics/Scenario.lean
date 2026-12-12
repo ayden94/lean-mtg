@@ -200,7 +200,8 @@ private def Scenario.beginPriority (scenario : Scenario) (requested : Option Sea
 private def Scenario.endPriority (scenario : Scenario) :
     Except ScenarioError (Scenario × List BattleTrace) := do
   if scenario.battle.combat.cursor = .endCombat then
-    return ({ scenario with cursor := .done }, [])
+    let combat := { scenario.battle.combat with engagements := [], blocking := [] }
+    return ({ scenario with battle := { scenario.battle with combat }, mana := [], cursor := .done }, [])
   let (battle, traces) ←
     (scenario.battle.advanceCombat .endPriority).mapError ScenarioError.combat
   let (next, departures) := scenario.withBattle battle

@@ -223,6 +223,23 @@ def runCombatTests : IO Unit := do
   expect "CLI v6: defending player assigns last -> both lethal hits commit together"
     (duelExit == 0 && (match noCreatures with | .ok [] => true | _ => false))
 
+  let survivors : Battlefield := { printed := printed.map fun object =>
+    { object with characteristics := { object.characteristics with toughness := some 3 } } }
+  let .ok survivingDuel := Scenario.start duelPlayers active survivors 3
+    | throw (IO.userError "Surviving blockers fixture was rejected")
+  let endWindow ← run survivingDuel (untilDamage ++ [
+    .assignDamage active [⟨attacker.object, .creature guard.object, 2⟩],
+    .assignDamage defender [⟨guard.object, .creature attacker.object, 2⟩],
+    .pass active, .pass defender])
+  expect "End-of-combat priority preserves live attacker and blocker"
+    (decide (endWindow.battle.combat.cursor = .endCombat ∧
+      endWindow.cursor = .priority ⟨active, []⟩ ∧
+      endWindow.battle.combat.participants = [attacker.object, guard.object]))
+  let ended ← run endWindow [.pass active, .pass defender]
+  expect "Closing end-of-combat priority clears membership without changing the battlefield or life"
+    (decide (ended.cursor = .done ∧ ended.battle.combat.participants = [] ∧
+      ended.battle.field = endWindow.battle.field ∧ ended.battle.seats = duelPlayers))
+
   let inactive : Evaluated := {
     second with characteristics := { name := "Animated artifact", cardTypes := ["Artifact"] } }
   let animator := { second with object := ⟨3⟩ }
